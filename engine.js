@@ -187,9 +187,11 @@
       if (d.opensInto) {
         const room = floor.rooms.find(r => r.id === d.opensInto);
         if (!room) throw new Error(`door ${d.id} opens into unknown room "${d.opensInto}"`);
-        d.swing = pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6) ? 1 : -1;
+        // A room can sit inside another one's outline (a closet traced inside the garage), so a side belongs to
+        // the innermost room there.
+        d.swing = roomAt(floor, m[0] + n[0] * 6, m[1] + n[1] * 6) === room ? 1 : -1;
       }
-      const into = floor.rooms.find(r => pointInPoly(r.poly, m[0] + n[0] * 6 * d.swing, m[1] + n[1] * 6 * d.swing));
+      const into = roomAt(floor, m[0] + n[0] * 6 * d.swing, m[1] + n[1] * 6 * d.swing);
       d.into = into ? into.id : null;
     }
     floor.wallRects = walls.map(w => {
@@ -297,7 +299,21 @@
       return [8, -8].some(k => pointInPoly(room.poly, m[0] + n[0] * k, m[1] + n[1] * k));
     });
   }
-  function roomAt(floor, x, y) { return floor.rooms.find(rm => pointInPoly(rm.poly, x, y)); }
+  // The innermost room at a point: when outlines nest (a closet inside the garage), the smallest one.
+  function roomAt(floor, x, y) {
+    let best = null, bestArea = Infinity;
+    for (const rm of floor.rooms) {
+      if (!pointInPoly(rm.poly, x, y)) continue;
+      const area = polyArea(rm.poly);
+      if (area < bestArea) { best = rm; bestArea = area; }
+    }
+    return best;
+  }
+  function polyArea(pts) {
+    let s = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]);
+    return Math.abs(s) / 2;
+  }
   function roomById(floor, id) { return floor.rooms.find(r => r.id === id); }
   function grilleStrip(gr, d) {
     const xs = [gr.a[0], gr.b[0], gr.a[0] + gr.normal[0] * d, gr.b[0] + gr.normal[0] * d];

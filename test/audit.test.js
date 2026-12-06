@@ -70,6 +70,22 @@ test('doors: hinge and opensInto set handedness, and audit compares type, hinge 
   assert.throws(() => F.load(house({ floors: { main: { ...f, doors: [{ a: [100, 180], b: [136, 180], opensInto: 'attic' }] } } })), /unknown room "attic"/);
 });
 
+test('a door out of a closet traced inside a bigger room opens into the room its opensInto names', () => {
+  // The closet's outline sits inside the living room's, so points on either side of its door are both "in" the
+  // living room. The swing has to follow the innermost room on each side.
+  const f = floor();
+  f.rooms.push({ id: 'closet', name: 'Closet', use: 'living', poly: [[180, 0], [240, 0], [240, 40], [180, 40]] });
+  f.walls.interior.push([180, 40, 196, 40], [224, 40, 240, 40], [180, 0, 180, 40]);
+  f.doors.push({ id: 'closetDoor', a: [196, 40], b: [224, 40], hinge: 'a', opensInto: 'living' });
+  const m = F.load(house({ floors: { main: f } }));
+  const d = m.floors.main.doors.find(x => x.id === 'closetDoor');
+  assert.deepEqual([d.swing, d.into], [1, 'living']);
+  f.doors[f.doors.length - 1] = { id: 'closetDoor', a: [196, 40], b: [224, 40], hinge: 'a', opensInto: 'closet' };
+  const inward = F.load(house({ floors: { main: f } })).floors.main.doors.find(x => x.id === 'closetDoor');
+  assert.deepEqual([inward.swing, inward.into], [-1, 'closet']);
+  assert.equal(F.roomAt(m.floors.main, 200, 20).id, 'closet');
+});
+
 test('floorfit audit exits 1 on a missing or off fixture and 0 when every one matches', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorfit-test-'));
   const houseFile = path.join(dir, 'house.json'), good = path.join(dir, 'good.json'), bad = path.join(dir, 'bad.json');
