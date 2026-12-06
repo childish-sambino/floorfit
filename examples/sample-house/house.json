@@ -1,0 +1,160 @@
+{
+  "floorfit": 1,
+  "id": "sample-house",
+  "version": 1,
+  "title": "123 Main St: layout options",
+  "units": "in",
+  "toggles": [
+    { "id": "leaf", "label": "Table leaf in" },
+    { "id": "showJacks", "label": "Outlets", "default": true, "layer": "jacks" }
+  ],
+  "labels": { "footer": "Front door faces south" },
+  "uses": {
+    "living": { "label": "Living room", "color": "#9cc5ee" },
+    "workout": { "label": "Workout", "color": "#f5a383" },
+    "kitchen": { "label": "Kitchen", "color": "#a8dcb0" },
+    "bedroom": { "label": "Bedroom", "color": "#dfe4ea" },
+    "service": { "label": "Halls and closets", "color": "#f4f4f1" }
+  },
+  "jackKinds": {
+    "outlet": { "noun": "outlet", "shape": "square", "fill": "#ffb300", "stroke": "#7a5200", "legend": "Outlet (dot: counter height)" },
+    "outletCounter": { "noun": "outlet", "shape": "square", "fill": "#ffb300", "stroke": "#7a5200", "dot": true },
+    "water": { "noun": "water hookup", "shape": "circle", "fill": "#2e86de", "stroke": "#174a7c", "legend": "Water and drain" }
+  },
+  "catalog": {
+    "sofa": { "label": "Sleeper sofa", "w": 84, "d": 36, "front": "south", "tags": ["seat", "sofa", "solid"],
+      "opens": { "depth": 80, "name": "open bed", "title": "Sleeper sofa opened", "allowOverlap": { "tags": ["coffee-table"] } } },
+    "coffeeTable": { "label": "Coffee table", "w": 40, "d": 20, "tags": ["coffee-table"] },
+    "tv": { "label": "55\" TV", "w": 49, "d": 3, "front": "south", "screen": true, "tags": ["screen", "wall-mounted", "needs-outlet"] },
+    "tvStand": { "label": "TV stand", "w": 60, "d": 16, "tags": ["solid", "stand"] },
+    "bookcase": { "label": "Bookcase", "w": 30, "d": 12, "height": 72, "tags": ["bookcase", "solid"] },
+    "bike": { "label": "Exercise bike", "w": 24, "d": 48, "tags": ["exercise", "needs-outlet"],
+      "clear": { "back": 24, "side": 10, "name": "clearance", "label": "Bike clearance: 24\" behind, 10\" each side" } },
+    "mat": { "label": "Workout mat", "w": 72, "d": 30, "zone": true, "tags": ["exercise", "mat"] },
+    "craftRug": { "label": "Craft rug", "w": 48, "d": 42, "zone": true, "tags": ["craft", "craft-rug"] },
+    "puzzleTable": { "label": "Puzzle table", "w": 36, "d": 24, "tags": ["craft"] },
+    "craftCart": { "label": "Craft cart", "w": 16, "d": 16, "tags": ["craft"] },
+    "diningTable": { "label": "Dining table", "w": 60, "d": 36, "tags": ["kitchen", "walkway"],
+      "chairs": { "size": 18, "every": 24, "owned": 4 }, "variants": { "leaf": { "w": 78, "name": "with the leaf" } } },
+    "fridge": { "label": "Beverage fridge", "w": 22, "d": 24, "tags": ["kitchen", "fridge"] },
+    "bed": { "label": "Queen bed", "w": 60, "d": 80, "front": "south", "tags": ["bed"] },
+    "dresser": { "label": "Dresser", "w": 48, "d": 18, "tags": ["solid"] },
+    "bedroomTv": { "label": "43\" TV", "w": 39, "d": 3, "front": "south", "screen": true, "tags": ["screen", "wall-mounted", "needs-outlet"] },
+    "washer": { "label": "Washer", "w": 27, "d": 30, "front": "south", "height": 38, "tags": ["washer", "solid"],
+      "clear": { "front": 24, "name": "door clearance", "label": "Washer door clearance: 24\" in front" } },
+    "shoeRack": { "label": "Shoe rack", "w": 30, "d": 12, "tags": ["solid", "entry"] }
+  },
+  "rules": [
+    { "kind": "inside-walls", "except": { "tags": ["wall-mounted"] } },
+    { "kind": "door-swings-clear", "except": { "tags": ["wall-mounted"] } },
+    { "kind": "door-approach", "depth": 30, "except": { "tags": ["wall-mounted"] } },
+    { "kind": "not-in-front-of-window", "pieces": { "tags": ["bookcase"] } },
+    { "kind": "no-overlap" },
+    { "kind": "clearance", "ignore": { "tags": ["wall-mounted"] } },
+    { "kind": "open-footprint" },
+    { "kind": "faces", "pieces": { "tags": ["mat"] }, "target": { "tags": ["screen"] }, "measure": "edge", "min": -1, "max": 24, "maxOffCenter": 24,
+      "clearBetween": { "ignore": { "tags": ["stand"] } }, "activity": "workout", "reason": "isn't right in front of a TV" },
+    { "kind": "faces", "pieces": { "tags": ["seat"] }, "target": { "tags": ["wall-mounted"] }, "measure": "center", "sameRoom": true, "onlyIfTarget": true,
+      "min": 72, "max": 144, "maxAngle": 35, "targetName": "TV" },
+    { "kind": "between", "pieces": { "tags": ["coffee-table"] }, "from": { "tags": ["sofa"] }, "to": { "tags": ["screen"] }, "gap": [14, 20], "maxOffCenter": 6, "fromName": "sofa" },
+    { "kind": "same-room", "pieces": { "tags": ["coffee-table"] }, "with": { "tags": ["sofa"] }, "withName": "sofa" },
+    { "kind": "floor-only", "pieces": { "tags": ["mat"] }, "floors": ["main"] },
+    { "kind": "room-allows", "rooms": ["kitchen"], "allow": { "tags": ["kitchen"] } },
+    { "kind": "room-forbids", "pieces": { "tags": ["craft"] }, "uses": ["bedroom"] },
+    { "kind": "near-fixture", "pieces": { "tags": ["fridge"] }, "fixtures": { "kinds": ["outlet", "outletCounter"] }, "within": 36 },
+    { "kind": "on-fixture", "pieces": { "tags": ["washer"] }, "fixture": { "id": "washer-box" }, "depthSlack": 6, "widthSlack": -2 },
+    { "kind": "fixture-clear", "pieces": { "tags": ["solid"] }, "grilles": true, "depth": 6 },
+    { "kind": "fixture-clear", "pieces": { "tags": ["solid"] }, "jacks": { "inUse": true }, "box": 12 },
+    { "kind": "needs-outlet", "pieces": { "tags": ["needs-outlet"] }, "outlets": { "kinds": ["outlet", "outletCounter"] }, "wallMounted": { "tags": ["wall-mounted"] }, "reach": 72, "standoff": 18 },
+    { "kind": "open-sides", "pieces": { "tags": ["bed"] }, "side": 24, "front": 36, "backCoverage": 0.75, "backName": "headboard", "frontName": "foot", "ignore": { "tags": ["screen"] } },
+    { "kind": "in-room", "pieces": { "tags": ["bed"] }, "room": "bedroom" },
+    { "kind": "one-per-room", "pieces": { "tags": ["bed"] }, "name": "bed" },
+    { "kind": "distinct-screens", "activity": "family", "notWith": ["workout"] },
+    { "kind": "spread", "pieces": { "tags": ["screen"] }, "minRooms": 2, "reason": "needs a second TV in another room" },
+    { "kind": "exists", "select": { "activities": ["family"] }, "blame": { "tags": ["screen"] }, "reason": "no TV is marked as the family TV" },
+    { "kind": "walkway", "pieces": { "tags": ["walkway"] }, "width": 36 },
+    { "kind": "chairs" },
+    { "kind": "same-across-options", "pieces": { "tags": ["washer", "entry"] } },
+    { "kind": "cluster", "pieces": { "tags": ["craft"] }, "anchor": { "tags": ["craft-rug"] }, "touch": 1, "forbidUses": ["bedroom"],
+      "forbidRoomsWith": { "tags": ["mat"] }, "clearOfWalkways": true, "reasons": { "room": "the craft corner belongs in a shared room away from the workout mat" } }
+  ],
+  "options": {
+    "A": {
+      "title": "A. Workout in the bedroom",
+      "summary": "The TV and sofa in the living room, with a craft corner by the window. The workout mat faces the bedroom TV, and the bike sits in the living room's northwest corner.",
+      "useNotes": { "living": "Family TV + crafts", "bedroom": "Sleep + workouts" },
+      "works": "The family TV is free while someone works out. The craft corner is in the room everyone uses.",
+      "doesnt": "Morning workouts happen next to whoever is still asleep.",
+      "placements": [
+        { "id": "tv", "type": "tv", "floor": "main", "x": 198.5, "y": 54, "rot": 90, "activities": ["family"] },
+        { "id": "tvStand", "type": "tvStand", "floor": "main", "x": 182, "y": 48.5, "rot": 90 },
+        { "id": "sofa", "type": "sofa", "floor": "main", "x": 60, "y": 36.5, "rot": 270 },
+        { "id": "coffeeTable", "type": "coffeeTable", "floor": "main", "x": 112, "y": 58.5, "rot": 90 },
+        { "id": "bookcase", "type": "bookcase", "floor": "main", "x": 165, "y": 3.5, "rot": 0 },
+        { "id": "bike", "type": "bike", "floor": "main", "x": 15, "y": 4, "rot": 0 },
+        { "id": "craftRug", "type": "craftRug", "floor": "main", "x": 4, "y": 122, "rot": 0 },
+        { "id": "puzzleTable", "type": "puzzleTable", "floor": "main", "x": 52, "y": 140, "rot": 0 },
+        { "id": "craftCart", "type": "craftCart", "floor": "main", "x": 4, "y": 106, "rot": 0 },
+        { "id": "diningTable", "type": "diningTable", "floor": "main", "x": 50, "y": 210, "rot": 0 },
+        { "id": "fridge", "type": "fridge", "floor": "main", "x": 179.5, "y": 264, "rot": 0 },
+        { "id": "bed", "type": "bed", "floor": "main", "x": 232, "y": 3, "rot": 0 },
+        { "id": "dresser", "type": "dresser", "floor": "main", "x": 220, "y": 135.5, "rot": 0 },
+        { "id": "bedroomTv", "type": "bedroomTv", "floor": "main", "x": 354, "y": 50, "rot": 90 },
+        { "id": "mat", "type": "mat", "floor": "main", "x": 324, "y": 33.5, "rot": 90 },
+        { "id": "washer", "type": "washer", "floor": "main", "x": 326.5, "y": 260, "rot": 90 },
+        { "id": "shoeRack", "type": "shoeRack", "floor": "main", "x": 206.5, "y": 296.5, "rot": 0 }
+      ]
+    },
+    "B": {
+      "extends": "A",
+      "title": "B. Workout in the living room",
+      "summary": "Option A with the workout mat in front of the living room TV, so the bedroom stays quiet.",
+      "uses": { "living": "workout" },
+      "useNotes": { "living": "Family TV + crafts + workouts", "bedroom": "Sleep" },
+      "works": "Nobody works out next to someone sleeping.",
+      "doesnt": "The family TV is the workout TV, so one waits for the other.",
+      "add": [{ "id": "mat", "type": "mat", "floor": "main", "x": 152, "y": 46.5, "rot": 90 }]
+    }
+  },
+  "floors": {
+    "main": {
+      "title": "Main floor",
+      "rooms": [
+        { "id": "living", "name": "Living room", "dims": "17' x 14'", "use": "living", "poly": [[0, 0], [204, 0], [204, 168], [0, 168]], "label": [100, 26] },
+        { "id": "kitchen", "name": "Kitchen", "dims": "17' x 12'", "use": "kitchen", "poly": [[0, 168], [204, 168], [204, 312], [0, 312]], "label": [150, 190] },
+        { "id": "bedroom", "name": "Bedroom", "dims": "13' x 13'", "use": "bedroom", "entry": "bedroomDoor", "poly": [[204, 0], [360, 0], [360, 156], [204, 156]], "label": [262, 100] },
+        { "id": "laundry", "name": "Laundry", "use": "service", "small": true, "poly": [[300, 228], [360, 228], [360, 312], [300, 312]], "label": [315, 300] },
+        { "id": "hall", "name": "Hall", "use": "service", "small": true, "poly": [[204, 156], [360, 156], [360, 228], [300, 228], [300, 312], [204, 312]], "label": [252, 200] }
+      ],
+      "walls": {
+        "exterior": [[0, 0, 360, 0], [360, 0, 360, 312], [360, 312, 276, 312], [240, 312, 0, 312], [0, 312, 0, 0]],
+        "interior": [[0, 168, 60, 168], [168, 168, 204, 168], [204, 0, 204, 200], [204, 260, 204, 312],
+          [204, 156, 312, 156], [344, 156, 360, 156], [300, 228, 316, 228], [348, 228, 360, 228], [300, 228, 300, 312]]
+      },
+      "windows": [[0, 40, 0, 130], [40, 0, 160, 0], [240, 0, 330, 0], [360, 112, 360, 150], [40, 312, 150, 312]],
+      "doors": [
+        { "id": "front", "a": [240, 312], "b": [276, 312], "swing": -1, "kind": "single" },
+        { "id": "bedroomDoor", "a": [312, 156], "b": [344, 156], "swing": -1, "kind": "single" },
+        { "id": "laundryDoor", "a": [316, 228], "b": [348, 228], "swing": -1, "kind": "single" }
+      ],
+      "fixtures": [{ "rect": [0, 288, 180, 312], "label": "counter" }],
+      "openings": [{ "a": [60, 168], "b": [168, 168], "label": "open to kitchen" }, { "a": [204, 200], "b": [204, 260], "label": "cased opening" }],
+      "fans": [{ "room": "living" }, { "room": "bedroom" }],
+      "jacks": [
+        { "x": 2.5, "y": 20, "kind": "outlet", "label": "Living outlet, west wall" },
+        { "x": 120, "y": 2.5, "kind": "outlet", "label": "Living outlet, north wall" },
+        { "x": 201, "y": 30, "kind": "outlet", "label": "Living outlet, east wall" },
+        { "x": 40, "y": 165.5, "kind": "outlet", "label": "Living outlet, south wall" },
+        { "x": 160, "y": 290, "kind": "outletCounter", "label": "Kitchen counter outlet" },
+        { "x": 100, "y": 308.5, "kind": "water", "label": "Kitchen sink" },
+        { "x": 356.5, "y": 100, "kind": "outlet", "label": "Bedroom outlet, east wall" },
+        { "x": 206.5, "y": 40, "kind": "outlet", "label": "Bedroom outlet, west wall" },
+        { "x": 226, "y": 2.5, "kind": "outlet", "label": "Bedroom outlet, north wall" },
+        { "x": 206.5, "y": 280, "kind": "outlet", "inUse": true, "label": "Hall outlet (in use: router)" },
+        { "id": "washer-box", "name": "washer box", "x": 356.5, "y": 273, "kind": "water", "label": "Washer box" },
+        { "x": 356.5, "y": 300, "kind": "outlet", "label": "Laundry outlet" }
+      ],
+      "grilles": [{ "a": [201.5, 120], "b": [201.5, 140], "normal": [-1, 0], "label": "Living room low return grille" }]
+    }
+  }
+}

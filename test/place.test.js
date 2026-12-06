@@ -1,0 +1,80 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const F = require('../engine.js');
+const { place, visibleFraction } = require('../place.js');
+
+// A 12 x 10 ft room with a hall along its south side. The door is near the room's southwest corner, hinged
+// on its west jamb, and swings into the room.
+function roomHouse(placements, extraCatalog = {}) {
+  return {
+    id: 'place-test', title: 'Place test',
+    catalog: { cabinet: { label: 'Cabinet', w: 36, d: 18, tags: ['solid'] }, chest: { label: 'Chest', w: 48, d: 20, tags: ['solid'] }, ...extraCatalog },
+    rules: [{ kind: 'inside-walls' }, { kind: 'door-swings-clear' }, { kind: 'door-approach', depth: 30 }, { kind: 'no-overlap' }],
+    options: { A: { title: 'A', placements } },
+    floors: { main: {
+      rooms: [
+        { id: 'room', name: 'Room', use: 'room', entry: 'door', poly: [[0, 0], [144, 0], [144, 120], [0, 120]] },
+        { id: 'hall', name: 'Hall', use: 'hall', poly: [[0, 120], [144, 120], [144, 180], [0, 180]] },
+      ],
+      walls: { exterior: [[0, 0, 144, 0], [144, 0, 144, 180], [144, 180, 0, 180], [0, 180, 0, 0]], interior: [[0, 120, 12, 120], [44, 120, 144, 120]] },
+      doors: [{ id: 'door', a: [12, 120], b: [44, 120], swing: -1 }],
+      jacks: [{ x: 141.5, y: 60, kind: 'outlet', label: 'East outlet' }],
+    } },
+  };
+}
+
+test('hidden-from-door finds the corner the doorway can\'t see, and the far-from-door corner it can', () => {
+  const model = F.load(roomHouse([]));
+  const hidden = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['hidden-from-door', 'far-from-door'], top: 3 });
+  const best = hidden.results[0].pieces[0];
+  assert.match(best.description, /southeast corner/);
+  assert.equal(hidden.results[0].preferences.cabinet['hidden-from-door'], 1);
+  // Without the hiding preference, the farthest spot is the northeast corner, in plain view.
+  const far = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['far-from-door'], top: 1 });
+  assert.match(far.results[0].pieces[0].description, /northeast corner/);
+  const fl = model.floors.main, room = fl.rooms[0], door = fl.doors[0];
+  const rect = p => ({ x: p.x, y: p.y, w: p.rot % 180 ? 18 : 36, h: p.rot % 180 ? 36 : 18 });
+  assert.ok(visibleFraction(fl, room, door, rect(far.results[0].pieces[0])) > 0.9);
+  assert.equal(visibleFraction(fl, room, door, rect(best)), 0);
+});
+
+test('the placer\'s result passes every rule when checked', () => {
+  // A window by the hidden corner rules out the spots there that rules the placer's quick checks skip.
+  const h = roomHouse([]);
+  h.floors.main.windows = [[144, 70, 144, 118]];
+  h.catalog.cabinet.tags.push('tall');
+  h.rules.push({ kind: 'not-in-front-of-window', pieces: { tags: ['tall'] } });
+  const model = F.load(h);
+  const res = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['hidden-from-door', 'far-from-door'], top: 5 });
+  assert.equal(res.results.length, 5);
+  for (const r of res.results) {
+    const p = r.pieces[0];
+    const ev = F.evaluate(model, 'A', { state: [{ id: p.id, type: p.type, floor: p.floor, cx: p.cx, cy: p.cy, rot: p.rot }] });
+    assert.equal(ev.pass, true, JSON.stringify(ev.results));
+  }
+});
+
+test('--free lets another piece move out of the way', () => {
+  // A 5 x 6.7 ft closet: the chest across its middle leaves no room for a 36 x 24 cabinet.
+  const h = roomHouse([{ id: 'chest', type: 'chest', floor: 'main', x: 6, y: 26, rot: 0 }], { cabinet: { label: 'Cabinet', w: 36, d: 24, tags: ['solid'] } });
+  h.floors.main.rooms[0].poly = [[0, 0], [60, 0], [60, 80], [0, 80]];
+  h.floors.main.rooms[1].poly = [[0, 80], [60, 80], [60, 140], [0, 140]];
+  h.floors.main.walls = { exterior: [[0, 0, 60, 0], [60, 0, 60, 140], [60, 140, 0, 140], [0, 140, 0, 0]], interior: [[0, 80, 12, 80], [44, 80, 60, 80]] };
+  h.floors.main.doors = [{ id: 'door', a: [12, 80], b: [44, 80], swing: -1 }];
+  const model = F.load(h);
+  const stuck = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['far-from-door'] });
+  assert.equal(stuck.results.length, 0);
+  const freed = place(model, 'A', { pieces: ['cabinet'], room: 'room', free: ['chest'], prefer: ['far-from-door'] });
+  assert.ok(freed.results.length > 0);
+  const best = freed.results[0];
+  const chest = best.pieces.find(p => p.id === 'chest');
+  assert.notDeepEqual([chest.x, chest.y], [6, 26]);
+  const state = best.pieces.map(p => ({ id: p.id, type: p.type, floor: p.floor, cx: p.cx, cy: p.cy, rot: p.rot }));
+  assert.equal(F.evaluate(model, 'A', { state }).pass, true);
+});
+
+test('an unknown preference is an error', () => {
+  const model = F.load(roomHouse([]));
+  assert.throws(() => place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['cozy'] }), /unknown preference "cozy"/);
+});
