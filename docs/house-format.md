@@ -63,15 +63,22 @@ So you can trace a plan in pixels, then add outlets in inches from the same orig
 }
 ```
 
-- **rooms**: `poly` is the outline. The first room containing a point owns it. `use` names an entry in `uses` (the fill color), and an option can change it. `label` places the name, `small` uses a smaller font, and `vertical` turns it. `entry` names the door people come in through, which the placer's door preferences and the `routes` and `visible-from-door` rules use. Without it, the first door on the room's edge counts. `aliases` lists other names for the room, which `floorfit audit` matches notes against.
-- **walls**: segments `[x1, y1, x2, y2]`, exterior or interior. Leave a gap where a door is. Thickness comes from `wallThickness` (default 6 and 4.5 in, or 15 and 11 cm).
+- **rooms**: `poly` is the outline. When outlines nest (a closet traced inside the garage), the smallest one containing a point owns it. `use` names an entry in `uses` (the fill color), and an option can change it. `label` places the name, `small` uses a smaller font, and `vertical` turns it. `entry` names the door people come in through, which the placer's door preferences and the `routes` and `visible-from-door` rules use. Without it, the first door on the room's edge counts. `aliases` lists other names for the room, which `floorfit audit` matches notes against. `unseen: true` marks a room nobody filmed or photographed: trace its outline from the plan or sketch, leave it empty, and the viewer hatches it and labels it "not filmed".
+- **walls**: segments `[x1, y1, x2, y2]`, exterior or interior. Leave a gap where a door is. Thickness comes from `wallThickness` (default 6 and 4.5 in, or 15 and 11 cm). A wall may run at an angle (a corner cut across at 45 degrees). It's checked as a chain of small squares along its line, so a piece in the corner beside it stays clear, and doors and windows on it work. The zones in front of a door or window on an angled wall are the rectangles around them, which block a little more floor than the real shape.
 - **windows**: segments drawn over the wall line.
-- **doors**: `a` and `b` are the two jambs. Say which way a door opens with `hinge` (`"a"` or `"b"`, the jamb the leaf hangs from) and `opensInto` (the id of the room the leaf swings into). The older form still works: `a` is the hinge and `swing` is +1 or -1, the side of the door line the leaf swings into (+y for a door along x, +x for a door along y). `kind` is `single`, `double` (a leaf on each jamb, meeting in the middle), `slider` or `pocket` (no swing), `overhead` (a garage door), or `opening` (no door). A leaf sweeps a quarter circle from its hinge, and when it's open it rests flat along the wall on its hinge side, up to the room's corner. `door-swings-clear` keeps both clear.
+- **doors**: `a` and `b` are the two jambs. Say which way a door opens with `opensInto` (the id of the room the leaf swings into, or `"outside"` for a door that opens to the side with no room) and either `hinge` (`"a"` or `"b"`, the jamb the leaf hangs from) or `hand`. The older form still works: `a` is the hinge and `swing` is +1 or -1, the side of the door line the leaf swings into (+y for a door along x, +x for a door along y).
+  - `hand` is `"left"` or `"right"`, the US handing: stand on the side the door pushes away from you, and a right-hand door has its hinges on your right. So a right-hand door that opens into the bedroom is hinged on your right as you stand in the hall and push it open. When someone says a door is "left-hand" or "right-hand", that's what they mean; write `hand` with `opensInto` and let the engine pick the jamb. Give `hand` or `hinge`, not both.
+  - `kind` is `single`, `double` (a leaf on each jamb, meeting in the middle), `bifold`, `slider` or `pocket` (no swing), `overhead` (a garage door), or `opening` (no door). An unknown kind fails to load.
+  - A swinging leaf sweeps a quarter circle from its hinge, and when it's open it rests flat along the wall on its hinge side, up to the room's corner. `door-swings-clear` keeps both clear.
+  - A `bifold` (an accordion door, common on closets) folds as it opens. One set of two panels pivots at its hinge jamb (`hinge` or `hand`, `a` by default) and sweeps about half the opening's width out from the door line. With `"pair": true`, two sets meet in the middle, and each sweeps about half its own width, a quarter of the opening. Folded, each set stacks 3 in (8 cm) wide at its jamb. `door-swings-clear` keeps the sweep and the stack clear, which is less floor than a swinging door of the same width takes. `opensInto` names the room the panels fold into.
+  - A glass `slider` is glazing too: the window rule and `bedroom-has-window` count it as a window.
+  - Every door zone (the sweep, a bifold's folds, and the `door-approach` zones) stays in the room on its side of the door, the innermost room just past the door line. A zone deeper than a shallow closet ends at the closet's back wall instead of reaching into the room behind it. The resting strip ends where that room does along the wall, at its corner or where a closet traced inside it begins. Zones on an angled wall aren't trimmed.
 - **fixtures**: built-ins furniture can't overlap: counters, stairs (`"stairs": "h"` or `"v"` draws treads), a hearth (`"style": "hearth"`). `rect` is `[x1, y1, x2, y2]`.
 - **openings**: drawn as dashed lines, no wall.
 - **fans**: a ceiling fan at the room's center, or `at` a point. Drawn only.
 - **jacks**: fixed utility points: outlets, water, gas, vents, controls. `kind` names an entry in `jackKinds`. `inUse` marks one something is plugged into. `id` and `name` let a rule point at one ("washer box").
 - **grilles**: low return-air grilles: the wall line from `a` to `b`, and `normal`, the direction into the room.
+- **levels**: a step, a sunken room's edge, or a ramp's lip, as `{ "a": [x, y], "b": [x, y], "label": "step down" }` (traced coordinates). People walk over it, so it doesn't block routes, but `inside-walls` flags a piece standing across it. The viewer draws it dashed with its label.
 - **overheads**: wall cabinets, shelves, and anything else that hangs over the floor: the wall line from `a` to `b` (traced coordinates), `depth` out from the wall, and `bottom`, its height above the floor. `normal` points into the room; without it, the side a room is on counts. The `overheads` rule uses them, and the viewer draws them as hatched strips.
 - **image**: an optional plan image for tracing, in the same pixels as the traced coordinates. `floorfit build` inlines it, and a toggle with `"layer": "image"` shows or hides it.
 - **width**, **compareWidth**: the floor's drawing width in the viewer and in the Compare view, in screen pixels. Without them, the widest floor is 900 and 440 and the rest scale to match.
@@ -87,6 +94,8 @@ So you can trace a plan in pixels, then add outlets in inches from the same orig
 ```
 
 `noun` goes into messages ("more than 4 ft from an outlet"). `shape` is `square`, `small-square`, `circle`, `ring`, or `diamond`, and `dot` adds a center dot. Kinds with a `legend` show in the legend.
+
+Four kinds come built in, for what a photo audit finds besides outlets: `switch`, `control` (a keypad, intercom, or alarm panel), `thermostat`, and `grille` (a wall or floor register). A house's own `jackKinds` entry with the same key replaces the built-in one. The legend shows a built-in kind only when a jack on the plan uses it.
 
 ## Catalog
 
@@ -114,7 +123,7 @@ Each piece of furniture is a catalog entry, keyed by its type:
 - `access` keeps the floor in front of the piece clear for reaching into it: `true` for the house default depth (30 in or 76 cm), a number for a depth, or `{ "depth": 36, "name": "access" }`. The `access` rule checks it.
 - `movable: true` marks a piece that gets pushed aside (an ottoman, a pouf). It may sit on open floor or in an access zone used at other times.
 - `allowUnderWindow: true` lets the piece stand in front of a window.
-- `mounted: { "bottom": 34 }` hangs the piece above the floor (a bar top, a wall desk): a piece with a `height` under `bottom` may sit beneath it.
+- `mounted: { "bottom": 34 }` hangs the piece above the floor (a wall-mounted TV, a floating shelf, a bar top, a wall desk): a piece with a `height` under `bottom` may sit beneath it, it never blocks an `access` zone, and the `overheads` rule checks what stands under it. A wall-mounted TV with no `mounted` stands on the floor as far as the rules know, so give it one (with `bottom` at its lower edge) when the floor under it is used.
 - `counter: { "overhang": 12 }` makes the piece's front edge a counter to sit at, with that much overhang for knees.
 - `seat: "counter"` marks a stool that pulls up to a counter.
 - `variants` change the size while a toggle is on: `{ "leaf": { "w": 78, "name": "with the leaf" } }`. The piece grows around its center.
@@ -142,7 +151,7 @@ Each piece of furniture is a catalog entry, keyed by its type:
 
 Options show as tabs in file order, labeled "Option A" and so on. Set `tab` to label one differently (`"tab": "Plan"`).
 
-A placement's `x` and `y` are its top-left corner at the catalog size, and `rot` is 0, 90, 180, or 270. Optional fields:
+A placement's `x` and `y` are its top-left corner at the catalog size, and `rot` is a multiple of 45. At 45, 135, 225, or 315, the piece is turned in the viewer, but the rules and the placer use the square around it (as wide as (w + d) / sqrt 2), and it faces the next quarter turn clockwise (45 faces as 90 would). That square blocks more floor than the piece does, so check a tight angled piece by eye. The placer tries only quarter turns. Optional fields:
 
 - `label` overrides the catalog label for this piece.
 - `tags` adds tags.
@@ -150,6 +159,7 @@ A placement's `x` and `y` are its top-left corner at the catalog size, and `rot`
 - `activities` adds to the catalog's activities: what a screen is kept for ("family"), for the `distinct-screens` and `exists` rules, and when the piece is in use.
 - `chairsOwned` overrides the catalog's owned chair count for this table, and `seats` its seat count.
 - `height`, `allowUnderWindow`, `access`, and `movable` override the catalog's.
+- `hidesWall: true` marks a piece that stood against a wall nobody could see behind (a bookcase in the photos, a bed against the wall). The viewer hatches that wall, `floorfit check` prints a note that the wall wasn't seen, and a `needs-outlet` warning for a piece on that wall adds "(the wall behind the X wasn't seen)", since an outlet may be there.
 
 `uses` changes a room's use in this option, and `useNotes` adds a line under the room's name.
 
@@ -191,10 +201,10 @@ Results read `<piece label>: <reason>`, with the reason built from the house's o
 
 | Kind | Parameters | Finds |
 |---|---|---|
-| `inside-walls` | `pieces`, `except` | A piece overlapping a wall or fixture. |
-| `door-swings-clear` | `pieces`, `except`, `rests` (true), `doorstop` (4) | A piece in a door leaf's sweep, or standing where an open leaf rests against the wall, unless it's `doorstop` tall or less. `"rests": false` skips the resting spots. |
-| `door-approach` | `depth` (36), `doors`, `pieces`, `except` | A piece within `depth` of either side of a doorway. Zones don't count. |
-| `not-in-front-of-window` | `pieces`, `except`, `depth` (24), `allowUnderWindow` | A piece within `depth` of a window. Zones don't count, nor do pieces marked `allowUnderWindow` or selected by the rule's `allowUnderWindow`. |
+| `inside-walls` | `pieces`, `except` | A piece overlapping a wall or fixture, or standing across a level change. |
+| `door-swings-clear` | `pieces`, `except`, `rests` (true), `doorstop` (4) | A piece in a door leaf's sweep or a bifold's folds, or standing where an open leaf rests against the wall, unless it's `doorstop` tall or less. `"rests": false` skips the resting spots. |
+| `door-approach` | `depth` (36), `doors`, `pieces`, `except` | A piece within `depth` of either side of a doorway, in the room on that side. Zones don't count. |
+| `not-in-front-of-window` | `pieces`, `except`, `depth` (24), `allowUnderWindow`, `sliders` (true) | A piece within `depth` of a window or a glass slider. Zones don't count, nor do pieces marked `allowUnderWindow` or selected by the rule's `allowUnderWindow`. `"sliders": false` leaves sliders out. |
 | `no-overlap` | `pieces`, `except` | Two pieces overlapping, unless they share a `share` group, one fits under the other, or they're zones (or a zone and a movable piece) never used at the same time. |
 | `clearance` | `pieces`, `ignore` | A piece's `clear` zones hitting a wall, a door swing, or another piece (except `ignore`, the catalog's `allowOverlap`, and zones never used at the same time). |
 | `open-footprint` | `pieces`, `ignore` | A piece's `opens` footprint hitting a wall or a piece (zones, shared pieces, and `allowOverlap` are fine). |
@@ -252,28 +262,36 @@ A jack selector is `{ "id": ..., "kinds": [...], "inUse": true }`.
 
 ## Fixture notes for `floorfit audit`
 
-`floorfit audit house.json --fixtures notes.json` compares what you noted in the house against what's traced. A notes file is a JSON list, or an object whose first list value holds the entries. Each entry is one window, overhead, outlet, or door:
+`floorfit audit house.json --fixtures notes.json` compares what you noted in the house against what's traced. A notes file is a JSON list, or an object whose first list value holds the entries (under any key). Each entry is one window, overhead, door, or point (an outlet, switch, control, thermostat, or grille):
 
 ```json
 [
   { "kind": "window", "room": "Bedroom", "wall": "N", "from": "NW", "start": 40, "end": 100, "sill": 30 },
   { "kind": "overhead", "room": "kitchen", "wall": "W", "from": "NW", "start": 0, "end": 68, "bottom": 61, "depth": 12 },
   { "kind": "outlet", "room": "kitchen", "wall": "N", "from": "NE", "at": 15 },
+  { "kind": "outlet", "room": "kitchen", "at": [120, 96], "label": "island, east face" },
+  { "kind": "thermostat", "room": "Hall", "wall": "W", "from": "NW", "at": 30 },
   { "kind": "door", "id": "bedroomDoor", "type": "single", "hinge": "N", "opensInto": "Bedroom" },
   { "kind": "door", "room": "Bedroom", "wall": "E", "from": "NE", "start": 6, "end": 36, "type": "pocket" }
 ]
 ```
 
 - `room` is a room id, name, or alias. `wall` is N, E, S, or W, and `from` is the corner the distances run from. `start` and `end` are measured along that wall's longest edge.
-- A window needs `start` and `end`; `sill` and `head` are kept for reference. An overhead also has `bottom` and `depth`. An outlet is a point, `at` (or `pos`). A free-text `kind` that says duplex, outlet, or receptacle is an outlet, and any other (a switch, a jack, a grille) is skipped. An entry with no `kind` is a door when it has a door type, hinge, or swing, then a window when it has a `sill`, an overhead when it has a `bottom`, and an outlet otherwise.
-- A door names its house-file `id`, or its `room`, `wall`, and span. `type` is `single`, `double`, `slider`, `pocket`, or `opening`. `hinge` is the compass end the hinge is on, and `opensInto` the room the leaf swings into. A door with nothing verified to compare is listed as unverified.
+- A window needs `start` and `end`; `sill` and `head` are kept for reference. An overhead also has `bottom` and `depth`.
+- A point is `at` (or `pos`) inches along its wall from `from`. One off the walls (an island outlet, a floor box) gives `at` as an `[x, y]` point in house units instead, and matches the nearest traced one of its kind in the room within 3 ft (90 cm). Each matches the traced `jacks` whose kind names it (a jack kind with "outlet" in it for an outlet; control, keypad, or intercom for a control), and a grille also matches the floor's `grilles` and jacks of a grille or vent kind.
+- A free-text `kind` is read by its words, first match wins: duplex, outlet, or receptacle is an outlet; thermostat; switch or dimmer; keypad, intercom, control, or alarm is a control; grille or register. Anything else (a coax or phone jack) is skipped. An entry with no `kind` is a door when it has a door type, hinge, or swing, then a window when it has a `sill`, an overhead when it has a `bottom`, and an outlet otherwise.
+- A door names its house-file `id`, or its `room`, `wall`, and span. `type` is `single`, `double`, `bifold` (or `accordion`), `slider`, `pocket`, or `opening`. `hinge` is the compass end the hinge is on, and `opensInto` the room the leaf swings or folds into. A bifold pair's hinge isn't compared. A door with nothing verified to compare is listed as unverified.
 - The same fields with an `_in` suffix (`start_in`, `sill_in`, `bottom_in`), `from_corner`, `hinge_end` ("hinged at the north end"), and `swings_into` are read too.
 
 An outlet up to 3 ft from the noted spot counts as the same outlet. Each entry comes back as `ok`, `off` (more than `--tolerance` off, 12 in or 30 cm by default, or a different bottom, depth, door type, hinge, or swing), `missing` (not traced), `unknown-room`, `unverified`, or `skipped` (no position). Traced pieces inside one noted span are joined, and one traced window that covers several noted ones is compared as a group. `audit` exits 1 when anything is off, missing, or in a room the house file doesn't have.
 
+Only walls running north-south or east-west are matched. A window or outlet on an angled wall comes back `missing` or `off`; check those by eye.
+
+When the notes and the trace both came from the same photos and video, they share the same mistakes, so a match shows they agree, not that they're right. `audit` says so under its results. Pass `--independent` when the notes come from somewhere else (a tape measure, a plan with dimensions, or the person's own review), and the warning goes away.
+
 ## Labels
 
-`labels` changes the viewer's wording: `footer` (a line under each plan), `sizes` (the sizes table's heading), `hint`, `legendChairs`, `chairOwned`, `legendFan`, `legendClearance`, `legendOpen`, `legendConflict`, `newOutlet`, `zone`, `grille`, `feedback`, `copied`, and `copyByHand`.
+`labels` changes the viewer's wording: `footer` (a line under each plan), `sizes` (the sizes table's heading), `hint`, `legendChairs`, `chairOwned`, `legendFan`, `legendClearance`, `legendOpen`, `legendConflict`, `newOutlet`, `zone`, `grille`, `feedback`, `copied`, `copyByHand`, `notFilmed` (an unseen room's label), `unseen`, `level`, and `hiddenWall` (their legend entries).
 
 ## Viewer state and exports
 

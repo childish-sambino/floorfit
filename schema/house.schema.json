@@ -134,7 +134,7 @@
       "properties": {
         "id": { "type": "string" }, "type": { "type": "string" }, "floor": { "type": "string" },
         "x": { "type": "number", "description": "Left edge, at the catalog size." }, "y": { "type": "number", "description": "Top edge." },
-        "rot": { "enum": [0, 90, 180, 270], "default": 0 },
+        "rot": { "enum": [0, 45, 90, 135, 180, 225, 270, 315], "default": 0, "description": "Clockwise turn. At a 45-degree angle the rules use the square around the piece." },
         "label": { "type": "string" },
         "tags": { "type": "array", "items": { "type": "string" } },
         "share": { "type": "string", "description": "Pieces with the same share are used at different times and may overlap." },
@@ -144,7 +144,8 @@
         "access": { "$ref": "#/$defs/access" },
         "movable": { "type": "boolean" },
         "chairsOwned": { "type": "integer" },
-        "seats": { "type": "integer", "minimum": 1 }
+        "seats": { "type": "integer", "minimum": 1 },
+        "hidesWall": { "type": "boolean", "description": "It stood against a wall nobody could see: check notes it, and the viewer hatches the wall behind it." }
       }
     },
     "option": {
@@ -182,7 +183,8 @@
             "poly": { "type": "array", "items": { "$ref": "#/$defs/point" }, "minItems": 3 },
             "label": { "$ref": "#/$defs/point" }, "small": { "type": "boolean" }, "vertical": { "type": "boolean" },
             "entry": { "type": "string", "description": "Door id people come in through." },
-            "aliases": { "type": "array", "items": { "type": "string" }, "description": "Other names notes use for the room (floorfit audit)." }
+            "aliases": { "type": "array", "items": { "type": "string" }, "description": "Other names notes use for the room (floorfit audit)." },
+            "unseen": { "type": "boolean", "description": "Not filmed or photographed: traced from the outline only, drawn hatched and labeled." }
           } } },
         "walls": {
           "type": "object", "additionalProperties": false,
@@ -193,8 +195,10 @@
           "type": "object", "required": ["a", "b"],
           "properties": {
             "id": { "type": "string" }, "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" },
-            "hinge": { "enum": ["a", "b"] }, "opensInto": { "type": "string" },
-            "swing": { "enum": [1, -1] }, "kind": { "enum": ["single", "double", "slider", "pocket", "overhead", "opening"] }, "label": { "type": "string" }
+            "hinge": { "enum": ["a", "b"] }, "opensInto": { "type": "string", "description": "A room id, or \"outside\"." },
+            "hand": { "enum": ["left", "right"], "description": "US handing, from the push side: right-hand hinges on your right. Needs opensInto or swing." },
+            "swing": { "enum": [1, -1] }, "kind": { "enum": ["single", "double", "bifold", "slider", "pocket", "overhead", "opening"] },
+            "pair": { "type": "boolean", "description": "A bifold in two sets that meet in the middle." }, "label": { "type": "string" }
           } } },
         "fixtures": { "type": "array", "items": {
           "type": "object", "required": ["rect"],
@@ -211,6 +215,10 @@
             "id": { "type": "string" }, "name": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" },
             "kind": { "type": "string" }, "inUse": { "type": "boolean" }, "label": { "type": "string" }, "source": { "type": "string" }
           } } },
+        "levels": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b"],
+          "properties": { "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" }, "label": { "type": "string" } },
+          "description": "A step or sunken edge: walked over, but no piece may stand across it." } },
         "overheads": { "type": "array", "items": {
           "type": "object", "required": ["a", "b", "depth", "bottom"],
           "description": "A wall cabinet, shelf, hood, or mantel: a wall segment, how deep it reaches out, and its bottom height.",

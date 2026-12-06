@@ -64,6 +64,12 @@ test('doors: hinge and opensInto set handedness, and audit compares type, hinge 
   assert.deepEqual(statusOf(old, [{ ...D, hinge: 'S', opens_into: 'living' }]),
     ['off: house 60-96 in from NW; notes 60-96; opens into bedroom in the house file, living in the notes, hinged at the N end in the house file, the S end in the notes']);
   assert.deepEqual(statusOf(old, [{ ...D, type: 'pocket' }]), ['off: house 60-96 in from NW; notes 60-96; single in the house file, pocket in the notes']);
+  assert.deepEqual(statusOf(old, [{ ...D, type: 'accordion' }]), ['off: house 60-96 in from NW; notes 60-96; single in the house file, bifold in the notes']);
+  const fold = floor();
+  fold.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], kind: 'bifold', opensInto: 'bedroom' };
+  assert.deepEqual(statusOf(F.load(house({ floors: { main: fold } })), [{ ...D, type: 'bifold', opensInto: 'Bedroom', hinge: 'N' }]), ['ok: house 60-96 in from NW; notes 60-96']);
+  assert.deepEqual(statusOf(F.load(house({ floors: { main: fold } })), [{ ...D, type: 'bifold', opensInto: 'living' }]),
+    ['off: house 60-96 in from NW; notes 60-96; opens into bedroom in the house file, living in the notes']);
   // Sliders and pocket doors have no swing.
   f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], kind: 'slider' };
   assert.equal(F.swingRects(F.load(house({ floors: { main: f } })).floors.main).some(r => r.door === 'inner'), false);
@@ -86,6 +92,26 @@ test('a door out of a closet traced inside a bigger room opens into the room its
   assert.equal(F.roomAt(m.floors.main, 200, 20).id, 'closet');
 });
 
+test('doors: hand and opensInto set the hinge the US way, from the push side', () => {
+  const door = extra => {
+    const f = floor();
+    f.doors[0] = { id: 'front', a: [100, 180], b: [136, 180], ...extra };
+    const d = F.load(house({ floors: { main: f } })).floors.main.doors[0];
+    return [d.a[0], d.swing, d.into];
+  };
+  // From outside, facing in, a right-hand inswing front door hinges on the east jamb and opens into the room.
+  assert.deepEqual(door({ hand: 'right', opensInto: 'living' }), [136, -1, 'living']);
+  assert.deepEqual(door({ hand: 'left', opensInto: 'living' }), [100, -1, 'living']);
+  // An outswing door is pushed from inside: facing south, a left-hand one hinges on the east jamb.
+  assert.deepEqual(door({ hand: 'left', opensInto: 'outside' }), [136, 1, null]);
+  assert.deepEqual(door({ hand: 'right', opensInto: 'outside' }), [100, 1, null]);
+  // An inner door, pushed from the living room into the bedroom: right-hand hinges on the south jamb.
+  const f = floor();
+  f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], hand: 'right', opensInto: 'bedroom' };
+  assert.deepEqual(F.load(house({ floors: { main: f } })).floors.main.doors[1].a, [240, 96]);
+  assert.throws(() => door({ hand: 'right', hinge: 'a', opensInto: 'living' }), /both hinge and hand/);
+});
+
 test('floorfit audit exits 1 on a missing or off fixture and 0 when every one matches', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorfit-test-'));
   const houseFile = path.join(dir, 'house.json'), good = path.join(dir, 'good.json'), bad = path.join(dir, 'bad.json');
@@ -100,6 +126,13 @@ test('floorfit audit exits 1 on a missing or off fixture and 0 when every one ma
   assert.equal(r.status, 1);
   assert.match(r.stdout, /missing {6}bedroom E window: notes 40-100 in from N; nothing traced there/);
   assert.equal(JSON.parse(cli('--fixtures', bad, '--json').stdout).results[0].status, 'missing');
+  // Unless the notes come from an independent source, the audit says a match only shows agreement.
+  assert.match(ok.stdout, /a match shows they agree, not that they're right/);
+  assert.doesNotMatch(cli('--fixtures', good, '--independent').stdout, /a match shows they agree/);
+  // A notes file may keep its list under any key.
+  const keyed = path.join(dir, 'keyed.json');
+  fs.writeFileSync(keyed, JSON.stringify({ outlets: [W({ start: 40, end: 120 })] }));
+  assert.equal(cli('--fixtures', keyed).status, 0);
 });
 
 test('audit reads outlets from free-text kinds and positions, skips switches, and says where a noted one goes', () => {
@@ -110,7 +143,25 @@ test('audit reads outlets from free-text kinds and positions, skips switches, an
   assert.equal(off.status, 'off');
   assert.deepEqual([off.at[0], off.inward, off.matched.index], [[0, 125], [1, 0], 0]);
   assert.equal(audit(m, [{ ...duplex, pos_in: 60 }])[0].status, 'missing');
-  assert.equal(audit(m, [{ ...duplex, kind: 'switch', pos_in: 100 }])[0].status, 'skipped');
+  assert.equal(audit(m, [{ ...duplex, kind: 'jack (coax)', pos_in: 100 }])[0].status, 'skipped');
+});
+
+test('audit places switches, controls, thermostats, and grilles, and points off the walls by `at`', () => {
+  const f = floor();
+  f.jacks.push({ x: 2.5, y: 100, kind: 'switch', label: 'Switch' }, { x: 120, y: 90, kind: 'outlet', label: 'Floor box' },
+    { x: 237.5, y: 20, kind: 'thermostat', label: 'Thermostat' }, { x: 2.5, y: 30, kind: 'control', label: 'Keypad' });
+  const m = F.load(house({ floors: { main: f } }));
+  const W = (kind, pos) => ({ room: 'living', wall: 'W', from_corner: 'NW', kind, pos_in: pos });
+  assert.deepEqual(statusOf(m, [W('switch (two plates)', 100)]), ['ok: house 100-100 in from NW; notes 100-100']);
+  assert.equal(audit(m, [W('switch', 120)])[0].status, 'off');
+  assert.deepEqual(statusOf(m, [W('alarm keypad', 30)]), ['ok: house 30-30 in from NW; notes 30-30']);
+  assert.deepEqual(statusOf(m, [{ room: 'living', wall: 'E', from_corner: 'NE', kind: 'thermostat (Nest)', pos_in: 20 }]), ['ok: house 20-20 in from NE; notes 20-20']);
+  // The grille is a wall segment (237.5, 130 to 150), so a noted span lines up with it.
+  assert.deepEqual(statusOf(m, [{ room: 'living', wall: 'E', from_corner: 'NE', kind: 'grille (return)', start_in: 130, end_in: 150 }]), ['ok: house 130-150 in from NE; notes 130-150']);
+  // An outlet in the floor or an island: an `at` point instead of a wall and a distance.
+  assert.deepEqual(statusOf(m, [{ room: 'living', kind: 'duplex (floor box)', at: [122, 92] }]), ['ok: house (120, 90); notes (122, 92)']);
+  assert.equal(audit(m, [{ room: 'living', kind: 'duplex', at: [150, 90] }])[0].status, 'off');
+  assert.equal(audit(m, [{ room: 'living', kind: 'duplex', at: [60, 160] }])[0].status, 'missing');
 });
 
 test('audit measures along the room\'s main wall on that side, not a short jog past it', () => {

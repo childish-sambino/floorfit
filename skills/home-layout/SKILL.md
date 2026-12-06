@@ -5,7 +5,9 @@ description: Lay out furniture in a home with floorfit. Gathers how the househol
 
 # Laying out a home with floorfit
 
-The house lives in one JSON file (see floorfit's `docs/house-format.md`). Keep that file, the plan image, and photos with the person's own records, never in floorfit's repo.
+The house lives in one JSON file (see floorfit's `docs/house-format.md`). Keep that file, the plan image, the photos, and the notes with the person's own records, never in floorfit's repo.
+
+When running unattended (a background agent, an overnight run), don't stop to ask. Make the best call, mark it as a guess, keep going, and collect every open question in a "Questions" list at the end of the report.
 
 ## 1. Ask first, and ask a lot
 
@@ -25,29 +27,83 @@ A layout fails on the questions nobody asked. Before drawing anything, ask, in b
 
 Restate the answers as rules and read them back.
 
+### As-is mode: recording a home as it stands
+
+Sometimes the job is to record how a home is furnished now (someone else's place, a rental before move-out, the current home before a move), not to plan it. Then:
+
+- Keep the physical rules and the defaults: `inside-walls`, `door-swings-clear`, `door-approach`, `no-overlap`, `clearance`, `open-footprint`, `access`, the window rule, `overheads`, and `routes`. Their conflicts are facts about the room (the dresser does block the closet door).
+- Drop the household's preferences: what faces what, which room may hold what, what should be hidden from a door. Nobody chose this layout against them.
+- Title the option as a record, with the date it was filmed ("As filmed (Mar 3)"), and say in its summary that its conflicts describe the home as found and aren't advice.
+- Place each piece where the video shows it. A piece standing against a wall nobody could see behind (a bookcase, a bed, a stacked dresser) gets `hidesWall: true`, so the viewer marks that wall and `check` says the wall wasn't seen instead of implying there's no outlet there.
+
 ## 2. Trace the plan
 
 - Render the floor plan at a known scale and trace in its pixels: rooms, walls (leave gaps at doors), windows, doors, built-ins, stairs. Set each floor's `trace` scale and origin, and check one known room dimension against the plan's printed size.
 - The plan's room sizes are interior dimensions. Walls on the plan are thick; trace their centerlines.
 - Every bedroom needs a window. If one has none, a window is missing from the trace.
-- Verify every door's hinge side and swing direction from photos or video, not from the plan's arcs. Write it as `hinge` and `opensInto`. A wrong hinge moves every conflict near it.
+- Write a glass slider as a door with `"kind": "slider"`. It counts as glazing, so the window rule keeps furniture out from in front of it; give that rule `"sliders": false` only when the person says it's fine to block it.
+- A step or a sunken room's edge is a `levels` segment: walked over, drawn and labeled, and nothing may stand across it.
+- A wall cut across a corner may be traced at its angle. Pieces can stand at 45 degrees (`rot` 45, 135, and so on), but the rules treat them as the square around them, so check those by eye.
+- A wall-mounted TV, a floating shelf, or a wall desk is `mounted` with its `bottom` height, so what fits under it may stand there.
+- A room nobody filmed still gets traced from the plan or sketch, left empty, and marked `unseen: true`. The viewer hatches it and labels it "not filmed", and the legend explains the hatch.
+
+### When there's no floor plan
+
+- Take the outline from the appraisal sketch (in the appraisal report or the county's records) or the survey. The sketch's exterior dimensions are the most reliable numbers you'll have.
+- Take north from the survey: its bearings give the lot lines, and the house usually sits square to one of them. Don't assume the street side faces south.
+- Place interior walls from the video, using furniture whose size you know as rulers (a measured bed, a 30 in range, an 80 in door, a 36 in counter). Note each wall's source.
+- Say how far off each wall could be ("interior walls within about 6 in"), in the house file's summary and in the report.
+- Sum the traced room areas and check them against the recorded living area (the sketch or the county record). More than about 5% apart means a room is too big or one is missing.
 
 ## 3. Audit the photos and video
 
-Sample walkthrough video at 6 fps or more and keep the sharpest frame per half second, scored by edge strength, not 1 fps. Then review each wall, and zoom in on handles, hinges, and outlet plates. 1 fps misses outlets and doors.
+### Frames
 
-Go through every listing photo and the video frames, wall by wall. Record:
+Pull stills with `floorfit frames walkthrough.mov -o frames/ --fps 6 --per 0.5`. It keeps the sharpest frame per half second as `t<seconds>.jpg`, turns phone video upright, and writes `sharpest.csv` and contact sheets labeled with the time. Skim the sheets, then open single frames to zoom in on handles, hinges, and outlet plates. 1 fps misses outlets and doors.
 
-- each outlet, water box, gas stub, vent, thermostat, and low return grille, with the wall, its distance from a corner, and the photo or frame as `source`. Mark outlets with something plugged in as `inUse`.
+### Which way the camera faces
+
+A frame of a blank wall is useless until you know which wall it is. Anchor on exterior windows and doors, which the trace places: the frame with the two bedroom windows faces that wall. Then follow the pan: turning left from a north-facing frame faces west next. Cross-check against the listing photos, which often show the same corner in better light. Write each frame's facing as you go ("t034.50: facing east, bed wall").
+
+### What to record
+
+Go through every listing photo and the frames, wall by wall:
+
+- each outlet, switch, keypad or intercom, thermostat, water box, gas stub, and low grille or register, with the wall, its distance from a corner, its height, and the frame as `source`. Mark outlets with something plugged in as `inUse`. An outlet on an island or in the floor is a point, `at: [x, y]`.
 - each window, with its span and sill height.
 - each overhead: wall cabinets, shelves, a range hood, anything hanging over the floor, with its span, depth, and bottom height.
-- each door: single, double, slider, or pocket, the hinge end, and the room it opens into.
+- each door, by type, since each takes a different clear zone:
+  - a swinging door, single or double;
+  - a bifold or accordion door, common on closets: write it as `"kind": "bifold"`, with `"pair": true` when two sets meet in the middle. Its folds need less clear floor than a swinging door of the same width, but they still need some;
+  - a slider (glass or a closet slider), a pocket door, or an overhead garage door.
 
-Ask about any wall no photo shows: "none found" and "no photo" are different. After tracing, write the notes in the audit format and run `floorfit audit house.json --fixtures notes.json`. Fix every missing or off item before laying anything out.
+### Which side the hinges are on
+
+Verify every door's hinge side and swing direction in the frames, never from the plan's arcs. A wrong hinge moves every conflict near it. The cues:
+
+- The hinge knuckles show on the side the door swings toward. Seeing knuckles from the hall means it opens into the hall.
+- The strike plate is on the latch jamb, so the hinges are on the other jamb.
+- An open leaf rests against the wall on its hinge side.
+- Someone in the video pushing a door away or pulling it toward themselves shows which way it opens.
+
+Write it as `opensInto` with `hinge` (the jamb, `a` or `b`) or `hand`. In the US, "right-hand door" means: stand on the side the door pushes away from you, and the hinges are on your right. Translate "left-hand" and "right-hand" from a person or a hardware listing straight into `hand`, with `opensInto` for the room it opens into (`"outside"` for an exterior door that swings out).
+
+### Notes files
+
+Keep the notes next to the house file, in the property's `notes/` folder:
+
+- `notes/fixtures-map.md`, for people to read: a table per room with the columns Wall, Item, Position, Height, Source, and Confidence, then a "Walls not seen" list for that room. "None found" and "not seen" are different, and only the second means ask.
+- `notes/doors.json`, `notes/windows.json`, `notes/outlets.json`, and `notes/overheads.json`, in the audit format. `docs/house-format.md` lists their keys under "Fixture notes".
+
+Then run `floorfit audit house.json --fixtures notes/*.json` and fix every missing or off item before laying anything out. Ask about any wall no frame shows.
+
+The audit can be circular. When the trace and the notes came from the same frames, they share the same mistakes, so a clean audit only means they agree. `audit` warns about this. Pass `--independent` only when the notes came from a tape measure, a plan with dimensions, or the person's own review.
 
 ## 4. Write the rules
 
 Two rules are on by default: no furniture in front of windows (mark a piece `allowUnderWindow` only when the person says so) and clear access in front of drawers, shelves, and racks. Then add the fitting rules (`inside-walls`, `door-swings-clear`, `door-approach`, `no-overlap`, `clearance`, `open-footprint`, `chairs`, `routes`, `overheads`) and the household's rules from step 1.
+
+Give `routes` every room that has a door, except closets. A bedroom or office left out is a room nobody checked a way into.
 
 Every time the person corrects a layout ("the sofa has to face the TV", "the treadmill can't be in the path from the door"), find the rule kind that would have caught it, add it, and confirm `floorfit check` now fails the layout they objected to. A correction that only moves one piece will come back in the next option.
 
@@ -66,6 +122,10 @@ Write each option's Works and Doesn't honestly, including the costs (a TV to buy
 ## 6. Review like someone standing in the room
 
 Look at each screenshot and walk it: in the front door, to each bed, to each seat. Can you get past? Can you see the screen from the sofa? Does the bed have a side for each sleeper? Is anything heavy upstairs? Is there an outlet behind the TV? Fix what the rules missed, then add the rule.
+
+## 7. Verify with someone who knows the house
+
+Send the viewer to someone who has lived in or walked the house, and ask them to look for anything wrong: a wall in the wrong place, a door that opens the other way, a missing outlet, furniture that isn't there. Every correction becomes a fix in the house file or the notes. When it would apply to other houses too (a cue you misread, a fixture you didn't look for), also add a rule or a line to this skill.
 
 ## Lessons
 

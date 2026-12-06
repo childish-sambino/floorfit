@@ -9,6 +9,7 @@ const { place, PREFERENCES } = require('./place.js');
 const { buildHtml } = require('./build.js');
 const { formatJson } = require('./format.js');
 const { audit, formatAudit } = require('./audit.js');
+const { frames, MissingTool } = require('./frames.js');
 
 const HELP = `floorfit: lay furniture out on a floor plan and check it against rules.
 
@@ -18,7 +19,8 @@ Usage:
                  [--prefer ${PREFERENCES.join('|')} ...] [--top N] [--step N] [--toggle ID ...] [--save NEW_ID] [--json]
   floorfit build <house.json> [-o out.html]
   floorfit shot  <house.json> --option ID|compare -o out.png [--toggle ID ...] [--width 1600] [--height 1500]
-  floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--json]
+  floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--independent] [--json]
+  floorfit frames <video> -o <dir> [--fps 6] [--per 0.5] [--no-sheets] [--json]
 
 check exits 1 when any checked option has a conflict. audit exits 1 when a noted fixture is missing,
 off by more than the tolerance, or in a room the house file doesn't have.`;
@@ -34,7 +36,7 @@ function parseArgs(argv) {
     if (a === '-h' || a === '--help') { args.help = true; continue; }
     if (!a.startsWith('--')) { args._.push(a); continue; }
     const key = a.slice(2);
-    if (key === 'json') { args.json = true; continue; }
+    if (key === 'json' || key === 'independent' || key === 'no-sheets') { args[key === 'no-sheets' ? 'noSheets' : key] = true; continue; }
     const value = argv[i + 1];
     if (value === undefined || value.startsWith('--')) throw new UsageError(`${a} needs a value`);
     i++;
@@ -167,6 +169,7 @@ function formatCheck(model, report) {
       for (const r of results.filter(x => x.severity === 'conflict')) out.push(`    conflict  ${r.message}`);
       for (const r of results.filter(x => x.severity === 'warning')) out.push(`    warning   ${r.message}`);
       for (const r of results.filter(x => x.severity === 'preference')) out.push(`    prefer    ${r.message}`);
+      for (const r of results.filter(x => x.severity === 'note')) out.push(`    note      ${r.message}`);
       for (const l of outlets) out.push(`    outlet    ${l.label}: ${l.distance == null ? 'no outlet on its side of the wall' : `nearest is ${F.fmtDist(l.distance, model.units)} away (${l.outlet})`}`);
       for (const l of clear) out.push(`    clearance ${l.label}: ${l.text}`);
     }
@@ -273,14 +276,38 @@ function auditCmd(args) {
   const entries = [];
   for (const f of args.fixtures) {
     const data = readHouse(f);
-    const list = Array.isArray(data) ? data : data.fixtures;
+    const list = Array.isArray(data) ? data : data.fixtures || Object.values(data).find(Array.isArray);
     if (!Array.isArray(list)) throw new UsageError(`${f} should be a list of fixtures, or { "fixtures": [...] }`);
     entries.push(...list);
   }
   const results = audit(model, entries, { tolerance: args.tolerance != null ? Number(args.tolerance) : undefined });
-  if (args.json) process.stdout.write(JSON.stringify({ house: model.id, results }, null, 2) + '\n');
-  else process.stdout.write(`Audit of ${entries.length} noted fixtures against ${path.basename(file)}\n` + formatAudit(results));
+  // Notes and a trace made from the same photos agree by construction; only an independent source (a tape,
+  // a plan, the person's review) shows they're right.
+  const warning = args.independent ? null : 'These notes and the trace came from the same photos and video, so a match shows they agree, not that they\'re right. '
+    + 'Check them against a tape measure, a plan, or the person\'s review, and pass --independent when the notes come from one of those.';
+  if (args.json) process.stdout.write(JSON.stringify({ house: model.id, independent: !!args.independent, warning, results }, null, 2) + '\n');
+  else process.stdout.write(`Audit of ${entries.length} noted fixtures against ${path.basename(file)}\n` + formatAudit(results) + (warning ? `\n${warning}\n` : ''));
   return results.some(r => ['off', 'missing', 'unknown-room'].includes(r.status)) ? 1 : 0;
+}
+
+function framesCmd(args) {
+  const video = args._[1];
+  if (!video) throw new UsageError('frames needs a video');
+  if (!args.out) throw new UsageError('frames needs -o <dir>');
+  let res;
+  try {
+    res = frames(video, args.out, { fps: args.fps ? Number(args.fps) : undefined, per: args.per ? Number(args.per) : undefined, sheets: !args.noSheets });
+  } catch (e) {
+    if (e instanceof MissingTool) { process.stderr.write(`floorfit: ${e.message}\n`); return 2; }
+    throw e;
+  }
+  if (args.json) process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+  else {
+    process.stdout.write(`${path.basename(video)}: ${res.duration ? res.duration.toFixed(1) + ' s, ' : ''}${res.portrait ? 'portrait' : 'landscape'}${res.rotation ? ` (turned ${res.rotation} degrees)` : ''}${res.hdr ? ', HDR' : ''}\n`);
+    process.stdout.write(`Scored ${res.frames} frames at ${res.fps} fps; kept the sharpest of each ${res.per} s: ${res.kept.length} in ${args.out}, listed in sharpest.csv`
+      + `${res.sheets.length ? `, with ${res.sheets.length} contact sheet${res.sheets.length > 1 ? 's' : ''}` : ''}.\n`);
+  }
+  return 0;
 }
 
 function main(argv) {
@@ -294,6 +321,7 @@ function main(argv) {
     if (cmd === 'build') return buildCmd(args);
     if (cmd === 'shot') return shotCmd(args);
     if (cmd === 'audit') return auditCmd(args);
+    if (cmd === 'frames') return framesCmd(args);
     throw new UsageError(`unknown command "${cmd}"`);
   } catch (e) {
     process.stderr.write(`floorfit: ${e.message}\n`);

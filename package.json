@@ -5,7 +5,7 @@
   "license": "MIT",
   "main": "engine.js",
   "bin": { "floorfit": "cli.js" },
-  "files": ["engine.js", "place.js", "build.js", "format.js", "cli.js", "viewer.js", "viewer.css", "schema", "docs", "examples", "skills"],
+  "files": ["engine.js", "place.js", "audit.js", "frames.js", "build.js", "format.js", "cli.js", "viewer.js", "viewer.css", "schema", "docs", "examples", "skills"],
   "engines": { "node": ">=20" },
   "scripts": { "test": "node --test" }
 }

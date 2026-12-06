@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const F = require('../engine.js');
-const { house, run } = require('./helpers.js');
+const { house, run, floor } = require('./helpers.js');
 
 test('load rejects unknown piece types, floors, and rule kinds', () => {
   assert.throws(() => F.load(house({ placements: [['x', 'nope', 0, 0]] })), /unknown type "nope"/);
@@ -73,6 +73,14 @@ test('the viewer store key comes from the house id and version', () => {
   const h = house();
   h.version = 7;
   assert.equal(F.load(h).storeKey, 'test-house-layout-v7');
+});
+
+test('the schema lists exactly the engine\'s door kinds, and a misspelled kind fails to load', () => {
+  const schema = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'schema', 'house.schema.json'), 'utf8'));
+  assert.deepEqual([...schema.$defs.floor.properties.doors.items.properties.kind.enum].sort(), [...F.DOOR_KINDS].sort());
+  const f = floor();
+  f.doors[1].kind = 'bi-fold';
+  assert.throws(() => F.load(house({ floors: { main: f } })), /door inner: unknown kind "bi-fold"/);
 });
 
 test('the schema lists exactly the engine\'s rule kinds', () => {

@@ -12,6 +12,9 @@
     chairNeeded: 'Seat you would need another chair for',
     grille: 'Low return grille',
     overhead: 'Wall cabinet, shelf, or hood overhead',
+    unseen: 'Not filmed (outline only)',
+    level: 'Step or level change',
+    hiddenWall: 'Wall not seen (behind furniture)',
     newOutlet: 'New outlet needed',
     fan: 'Ceiling fan',
     clearance: 'Clearance zone',
@@ -121,9 +124,13 @@
       const hatch = el('pattern', { id: `hatch-${fk}-${key}-${interactive ? 'i' : 's'}`, width: 8 * U, height: 8 * U, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
       el('line', { x1: 0, y1: 0, x2: 0, y2: 8 * U, stroke: '#bbb', 'stroke-width': 1.5 * U }, hatch);
 
+      const unseenHatch = el('pattern', { id: `unseen-${fk}-${key}-${interactive ? 'i' : 's'}`, width: 6 * U, height: 6 * U, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-45)' }, defs);
+      el('rect', { x: 0, y: 0, width: 6 * U, height: 6 * U, fill: '#f4f1ea' }, unseenHatch);
+      el('line', { x1: 0, y1: 0, x2: 0, y2: 6 * U, stroke: '#c9bfa8', 'stroke-width': 1.2 * U }, unseenHatch);
       for (const room of floor.rooms) {
         const u = useOf(roomUse(key, room));
-        el('polygon', { points: poly(room.poly), fill: u.hatch ? `url(#${hatch.id})` : u.color, stroke: 'none' }, svg);
+        // A room nobody filmed is traced from the outline only: hatched, and labeled so.
+        el('polygon', { points: poly(room.poly), fill: room.unseen ? `url(#${unseenHatch.id})` : u.hatch ? `url(#${hatch.id})` : u.color, stroke: 'none' }, svg);
       }
       if (floor.image && floor.image.href && layerOn('image')) {
         const s = floor.trace.scale, [ox, oy] = floor.trace.origin;
@@ -149,6 +156,14 @@
         el('line', { x1: w.a[0], y1: w.a[1], x2: w.b[0], y2: w.b[1], stroke: '#4a90c8', 'stroke-width': 1.6 * U }, svg);
       }
       for (const d of floor.doors) drawDoor(svg, d);
+      // Level changes (a step, a sunken floor's edge): a heavy dashed line with its label.
+      for (const l of floor.levels) {
+        el('line', { x1: l.a[0], y1: l.a[1], x2: l.b[0], y2: l.b[1], stroke: '#7a5c2e', 'stroke-width': 2.5 * U, 'stroke-dasharray': `${2 * U} ${2 * U}` }, svg);
+        if (l.label) {
+          const t = el('text', { x: (l.a[0] + l.b[0]) / 2, y: (l.a[1] + l.b[1]) / 2 - 3 * U, 'font-size': 7 * U, 'text-anchor': 'middle', fill: '#7a5c2e', 'pointer-events': 'none' }, svg);
+          t.textContent = l.label;
+        }
+      }
       for (const o of floor.openings) el('line', { x1: o.a[0], y1: o.a[1], x2: o.b[0], y2: o.b[1], stroke: '#999', 'stroke-width': U, 'stroke-dasharray': `${3 * U} ${3 * U}` }, svg);
       for (const c of F.fanCircles(model, floor)) {
         el('circle', { cx: c.cx, cy: c.cy, r: c.r, fill: 'none', stroke: '#9aa7b8', 'stroke-width': 0.7 * U, 'stroke-dasharray': `${2 * U} ${3 * U}`, opacity: 0.6, 'pointer-events': 'none' }, svg);
@@ -185,6 +200,12 @@
           el('title', {}, orr).textContent = p.spec.opens.title || `${p.spec.label}: ${p.spec.opens.name || 'open'}`;
         }
       }
+      // Walls nobody saw, behind pieces marked hidesWall: hatched, so a missing outlet there isn't read as none.
+      for (const p of onFloor.filter(q => q.placement.hidesWall)) {
+        const h = F.hiddenWall(p);
+        const hw = el('rect', { x: h.x, y: h.y, width: h.w, height: h.h, fill: `url(#hatch-${fk}-${key}-${interactive ? 'i' : 's'})`, stroke: '#8a6d3b', 'stroke-width': 0.8 * U, 'stroke-dasharray': `${2 * U} ${2 * U}` }, svg);
+        el('title', {}, hw).textContent = `${p.label}: wall not seen behind it`;
+      }
       for (const c of st.chairs) {
         if (c.spare) continue;
         const r = el('rect', { x: c.x + U, y: c.y + U, width: c.w - 2 * U, height: c.h - 2 * U, rx: 2 * U, fill: c.bad ? '#f6c3c3' : c.owned ? '#cbbfae' : 'none',
@@ -218,6 +239,7 @@
         if (room.dims && interactive) add(room.dims, fs - 2 * U, 400, '#555');
         const note = opt.useNotes && opt.useNotes[room.id];
         if (note) add(note, fs - U, 700, '#7a3b00');
+        if (room.unseen) add(L.notFilmed || 'not filmed', fs - 2 * U, 400, '#8a6d3b');
       }
 
       // Overheads: a hatched strip along the wall, with the bottom height on hover.
@@ -256,17 +278,28 @@
         return;
       }
       if (d.kind === 'opening') return;
-      const horiz = Math.abs(by - ay) < 0.01;
+      const n0 = F.lineNormal(d.a, d.b);
+      if (d.kind === 'bifold') {
+        // A bifold, drawn half open: each set of two panels makes a V out from the door line.
+        const m = [(ax + bx) / 2, (ay + by) / 2], sets = d.pair ? [[d.a, m], [d.b, m]] : [[d.a, d.b]];
+        for (const [j, e] of sets) {
+          const len = Math.hypot(e[0] - j[0], e[1] - j[1]), k = d.swing * len * 0.35;
+          const peak = [(j[0] + e[0]) / 2 + n0[0] * k, (j[1] + e[1]) / 2 + n0[1] * k];
+          const v = el('polyline', { points: `${j[0]},${j[1]} ${peak[0]},${peak[1]} ${e[0]},${e[1]}`, fill: 'none', stroke: '#888', 'stroke-width': 1.2 * U, class: 'bifold' }, svg);
+          el('title', {}, v).textContent = `${d.label || d.id}: bifold`;
+        }
+        return;
+      }
       if (d.kind === 'slider' || d.kind === 'pocket') {
         // A slider: two overlapping panels in the opening. A pocket door: one panel, dashed, half into the wall.
-        const o = horiz ? [0, 1.5 * U] : [1.5 * U, 0], mx = (ax + bx) / 2, my = (ay + by) / 2;
+        const o = [n0[0] * 1.5 * U, n0[1] * 1.5 * U], mx = (ax + bx) / 2, my = (ay + by) / 2;
         if (d.kind === 'slider') {
           el('line', { x1: ax - o[0], y1: ay - o[1], x2: mx + (bx - ax) * 0.1 - o[0], y2: my + (by - ay) * 0.1 - o[1], stroke: '#888', 'stroke-width': 1.5 * U }, svg);
           el('line', { x1: mx - (bx - ax) * 0.1 + o[0], y1: my - (by - ay) * 0.1 + o[1], x2: bx + o[0], y2: by + o[1], stroke: '#888', 'stroke-width': 1.5 * U }, svg);
         } else el('line', { x1: ax - (bx - ax) * 0.5, y1: ay - (by - ay) * 0.5, x2: bx, y2: by, stroke: '#888', 'stroke-width': 1.5 * U, 'stroke-dasharray': `${4 * U} ${2 * U}` }, svg);
         return;
       }
-      const n = horiz ? [0, d.swing] : [d.swing, 0];
+      const n = [n0[0] * d.swing, n0[1] * d.swing];
       const leaves = d.kind === 'double' ? [[[ax, ay], [(ax + bx) / 2, (ay + by) / 2]], [[bx, by], [(ax + bx) / 2, (ay + by) / 2]]] : [[[ax, ay], [bx, by]]];
       for (const [h, o] of leaves) {
         const len = Math.hypot(o[0] - h[0], o[1] - h[1]);
@@ -307,7 +340,12 @@
       const g = el('g', { class: interactive ? 'piece' : '', 'data-id': p.id }, svg);
       const zone = s.zone;
       const fill = isBad ? '#f6c3c3' : zone ? 'rgba(255,255,255,0.35)' : s.toBuy ? '#fff' : s.screen ? '#111' : s.fill || '#fffdf7';
-      el(s.round ? 'ellipse' : 'rect', { ...(s.round ? { cx: r.x + r.w / 2, cy: r.y + r.h / 2, rx: r.w / 2, ry: r.h / 2 } : { x: r.x, y: r.y, width: r.w, height: r.h, rx: zone ? 0 : 1.5 * U }), fill, stroke: isBad ? '#d22' : zone ? '#c0392b' : s.screen ? '#111' : '#555',
+      // A piece at a 45-degree angle is drawn turned; the rules use the square around it.
+      const angled = p.rot % 90 !== 0, mx = r.x + r.w / 2, my = r.y + r.h / 2;
+      if (angled) el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, fill: 'none', stroke: '#bbb', 'stroke-width': 0.6 * U, 'stroke-dasharray': `${2 * U} ${2 * U}`, 'pointer-events': 'none' }, g);
+      el(s.round ? 'ellipse' : 'rect', { ...(s.round ? { cx: mx, cy: my, rx: r.w / 2, ry: r.h / 2 }
+        : angled ? { x: mx - s.w / 2, y: my - s.d / 2, width: s.w, height: s.d, rx: 1.5 * U, transform: `rotate(${p.rot} ${mx} ${my})` }
+          : { x: r.x, y: r.y, width: r.w, height: r.h, rx: zone ? 0 : 1.5 * U }), fill, stroke: isBad ? '#d22' : zone ? '#c0392b' : s.screen ? '#111' : '#555',
         'stroke-width': (isBad ? 2 : s.screen ? (s.toBuy ? 1.5 : 3) : 1) * U, 'stroke-dasharray': zone ? `${5 * U} ${3 * U}` : s.toBuy ? `${3 * U} ${2 * U}` : '', 'fill-opacity': zone ? 1 : 0.92 }, g);
       if (amberWhy && !isBad) el('rect', { x: r.x - 3 * U, y: r.y - 3 * U, width: r.w + 6 * U, height: r.h + 6 * U, rx: 2 * U, fill: 'none', stroke: '#e69500', 'stroke-width': 2 * U, 'stroke-dasharray': `${4 * U} ${2 * U}` }, g);
       if (s.folded) {
@@ -397,8 +435,9 @@
       const chairSpec = specs.find(s => s.chairs);
       if (chairSpec) d.appendChild(span(`<i style="background:#cbbfae;border-color:#8a7a63"></i>${esc(L.legendChairs || `Chair (${chairSpec.chairs.owned || 0} owned)`)} <i style="border:1px dashed #8a7a63;background:#fff"></i>${esc(L.chairsNeeded)}`));
       const parts = [];
-      for (const k of Object.values(model.jackKinds)) {
-        if (!k.legend) continue;
+      const used = new Set(model.floorOrder.flatMap(fk => model.floors[fk].jacks.map(j => j.kind)));
+      for (const [id, k] of Object.entries(model.jackKinds)) {
+        if (!k.legend || !used.has(id)) continue;
         const shape = k.shape || 'square';
         const style = shape === 'circle' ? 'border-radius:50%' : shape === 'diamond' ? 'transform:rotate(45deg) scale(.8)' : shape === 'ring' ? 'border-radius:50%' : '';
         parts.push(`<i style="background:${k.fill || '#ffb300'};border-color:${k.stroke || '#7a5200'};${style}"></i>${esc(k.legend)}`);
@@ -409,6 +448,10 @@
       if (model.floorOrder.some(fk => model.floors[fk].fans.length)) parts.push(`<i style="border:1px dashed #9aa7b8;border-radius:50%;background:#fff"></i>${esc(L.legendFan || L.fan)}`);
       if (specs.some(s => s.clear)) parts.push(`<i style="border:1px dashed #d98a2b;background:#fdf1e2"></i>${esc(L.legendClearance || L.clearance)}`);
       if (specs.some(s => s.opens)) parts.push(`<i style="border:1px dashed #7a5c99;background:#fff"></i>${esc(L.legendOpen || L.open)}`);
+      const anyFloor = test => model.floorOrder.some(fk => test(model.floors[fk]));
+      if (anyFloor(f => f.rooms.some(r => r.unseen))) parts.push(`<i style="background:repeating-linear-gradient(-45deg,#f4f1ea 0 3px,#c9bfa8 3px 4px)"></i>${esc(L.unseen)}`);
+      if (anyFloor(f => f.levels.length)) parts.push(`<i style="border:0;border-top:2px dashed #7a5c2e;height:0;margin-top:6px"></i>${esc(L.level)}`);
+      if (Object.values(model.options).some(o => o.placements.some(p => p.hidesWall))) parts.push(`<i style="border:1px dashed #8a6d3b;background:repeating-linear-gradient(45deg,#fff 0 3px,#bbb 3px 4px)"></i>${esc(L.hiddenWall)}`);
       if (parts.length) d.appendChild(span(parts.join(' ')));
       d.appendChild(span(`<i style="background:#f6c3c3;border-color:#d22"></i>${esc(L.legendConflict || L.conflict)}`));
       return d;

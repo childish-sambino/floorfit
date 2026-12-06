@@ -3,20 +3,25 @@
 // by room and wall by wall, and lists anything the house file is missing or has more than a tolerance off.
 const F = require('./engine.js');
 
-const KINDS = ['window', 'overhead', 'outlet', 'door'];
+const KINDS = ['window', 'overhead', 'outlet', 'door', 'switch', 'control', 'thermostat', 'grille'];
+// Kinds noted as a point (a plate on the wall, or a spot on an island or the floor) rather than a span.
+const POINTS = ['outlet', 'switch', 'control', 'thermostat', 'grille'];
+// What a free-text kind names, first match wins: "duplex plus jack" is an outlet, "alarm keypad" a control.
+const KIND_WORDS = [['outlet', /outlet|duplex|receptacle/i], ['thermostat', /thermostat/i], ['switch', /switch|dimmer/i],
+  ['control', /keypad|intercom|control|alarm/i], ['grille', /grille|register/i]];
 const num = (...vals) => { for (const v of vals) if (v != null && v !== '') return Number(v); return null; };
 
 // One note entry in the generic shape. Field names with an `_in` suffix are read too (`start_in`,
 // `from_corner`, `bottom_in`), so notes kept in inches by hand need no conversion.
 function normalize(e) {
-  // A door's `kind` may be its type (single, double, slider, pocket, overhead, opening) instead.
+  // A door's `kind` may be its type (single, double, slider, pocket, bifold or accordion, overhead, opening) instead.
   // A door survey's "overhead" means a garage door, not a wall cabinet.
   const surveyed = e.hinge_end != null || e.swings_into != null || e.hinge != null;
-  const doorType = (String(e.type || e.door_type || (KINDS.includes(e.kind) && !surveyed ? '' : e.kind || '')).match(/^(single|double|slider|pocket|overhead|opening)/i) || [null, null])[1];
+  const doorType = (String(e.type || e.door_type || (KINDS.includes(e.kind) && !surveyed ? '' : e.kind || '')).match(/^(single|double|slider|pocket|overhead|opening|bifold|accordion)/i) || [null, null])[1];
   const doorish = doorType || e.hinge != null || e.hinge_end != null || e.opensInto != null || e.opens_into != null || e.swings_into != null;
   // A free-text kind names an outlet when it says so ("duplex", "240V dryer outlet"); anything else that
   // isn't a window, overhead, or door (a switch, a jack, a grille) is left out of the audit.
-  const named = typeof e.kind === 'string' && !KINDS.includes(e.kind) && !doorType ? (/outlet|duplex|receptacle/i.test(e.kind) ? 'outlet' : e.kind) : null;
+  const named = typeof e.kind === 'string' && !KINDS.includes(e.kind) && !doorType ? ((KIND_WORDS.find(([, re]) => re.test(e.kind)) || [e.kind])[0]) : null;
   const kind = KINDS.includes(e.kind) && !surveyed ? e.kind : doorish ? 'door' : named || (e.sill != null || e.sill_in != null || e.head_in != null ? 'window'
     : e.bottom != null || e.bottom_in != null ? 'overhead' : 'outlet');
   const hingeText = String(e.hinge || e.hinge_end || '');
@@ -28,11 +33,12 @@ function normalize(e) {
   const corner = (fromText.match(/\b([NS][EW])\b/) || fromText.match(/^([NSEW])\b/) || [null, ''])[1];
   return {
     kind, floor: e.floor || null, room: e.room || '', wall, wallText, from: corner, fromText,
-    start: num(e.start, e.start_in), end: num(e.end, e.end_in), at: num(e.at, e.at_in) != null ? num(e.at, e.at_in) : num(e.pos, e.pos_in),
+    start: num(e.start, e.start_in), end: num(e.end, e.end_in), point: Array.isArray(e.at) ? e.at.map(Number) : null,
+    at: Array.isArray(e.at) ? null : num(e.at, e.at_in) != null ? num(e.at, e.at_in) : num(e.pos, e.pos_in),
     bottom: num(e.bottom, e.bottom_in), depth: num(e.depth, e.depth_in), label: e.label || null,
     hinge: word ? word[0].toUpperCase() : (hingeText.match(/^[NSEW]$/i) || [''])[0].toUpperCase() || null,
     opensInto: into && !/not verified|overhead|unknown/i.test(into) ? into : null,
-    type: doorType ? doorType.toLowerCase() : null, id: e.id || null, unsure: /unsure/i.test(e.confidence || ''),
+    type: doorType ? (/accordion/i.test(doorType) ? 'bifold' : doorType.toLowerCase()) : null, id: e.id || null, unsure: /unsure/i.test(e.confidence || ''),
   };
 }
 
@@ -84,7 +90,10 @@ function houseItems(model, fk, kind) {
   if (kind === 'window') return floor.windows.map((w, i) => ({ a: w.a, b: w.b, ref: `window ${i + 1}` }));
   if (kind === 'overhead') return floor.overheads.map((o, i) => ({ a: o.a, b: o.b, bottom: o.bottom, depth: o.depth, rect: o.rect, ref: o.label || `overhead ${i + 1}` }));
   if (kind === 'door') return floor.doors.map(d => ({ a: d.a, b: d.b, door: d, ref: d.id }));
-  return floor.jacks.map((j, index) => ({ a: [j.x, j.y], b: [j.x, j.y], ref: j.label || 'outlet', index, kind: j.kind })).filter(j => /outlet/i.test(j.kind));
+  const jacks = floor.jacks.map((j, index) => ({ a: [j.x, j.y], b: [j.x, j.y], ref: j.label || j.kind, index, kind: j.kind }));
+  if (kind === 'grille') return jacks.filter(j => /grille|vent/i.test(j.kind)).concat(floor.grilles.map((g, i) => ({ a: g.a, b: g.b, ref: g.label || `grille ${i + 1}` })));
+  const want = { outlet: /outlet/i, switch: /switch/i, thermostat: /thermostat/i, control: /control|keypad|intercom/i }[kind];
+  return jacks.filter(j => want.test(j.kind));
 }
 // A house item's extent along a wall, or null when it isn't on that wall's line.
 function along(edge, item, slack) {
@@ -126,16 +135,29 @@ function audit(model, entries, opts) {
     }
     const where = findRoom(model, n);
     if (!where) { out.push({ ...item, status: 'unknown-room', detail: `no room "${n.room}" (give the room an id, name, or alias that matches)` }); continue; }
+    // A point off the walls (an island outlet, a floor box): the nearest of its kind in that room.
+    if (n.point && POINTS.includes(n.kind)) {
+      const near = cm ? 90 : 36;
+      const items = houseItems(model, where.floor, n.kind).filter(h => F.pointInPoly(where.room.poly, ...h.a))
+        .map(h => ({ h, d: Math.hypot(h.a[0] - n.point[0], h.a[1] - n.point[1]) })).sort((a, b) => a.d - b.d);
+      const best = items[0] && items[0].d <= near ? items[0] : null;
+      const at = `notes (${n.point.map(F.round1).join(', ')})`;
+      out.push({ ...item, floor: where.floor, room: where.room.id, wall: null, at: [n.point, n.point], offBy: best ? best.d : undefined,
+        matched: best ? { ref: best.h.ref, index: best.h.index } : undefined,
+        status: !best ? 'missing' : best.d > tol ? 'off' : 'ok',
+        detail: best ? `house (${best.h.a.map(F.round1).join(', ')}); ${at}${best.d > tol ? `, ${F.round1(best.d)} in off` : ''}` : `${at}; nothing traced there` });
+      continue;
+    }
     const edge = wallEdge(where.room, n.wall);
     if (!edge) { out.push({ ...item, status: 'skipped', detail: `no ${n.wall || '?'} wall to measure on` }); continue; }
-    const end = fromEnd(edge, n.from), span = n.kind === 'outlet' ? (n.at != null ? [n.at, n.at] : null) : (n.start != null && n.end != null ? [n.start, n.end] : null);
+    const end = fromEnd(edge, n.from), span = n.start != null && n.end != null ? [n.start, n.end] : POINTS.includes(n.kind) && n.at != null ? [n.at, n.at] : null;
     if (!span) { out.push({ ...item, status: 'skipped', detail: 'no position along the wall' }); continue; }
     const c0 = toCoord(edge, end, span[0]), c1 = toCoord(edge, end, span[1]);
     const lo = Math.min(c0, c1), hi = Math.max(c0, c1);
     let best = null;
     const cands = [];
-    // An outlet is a point, so one a little past the tolerance is still the same outlet, just off.
-    const near = n.kind === 'outlet' ? Math.max(tol, cm ? 90 : 36) : tol;
+    // A plate is a point, so one a little past the tolerance is still the same one, just off.
+    const near = POINTS.includes(n.kind) && span[0] === span[1] ? Math.max(tol, cm ? 90 : 36) : tol;
     for (const h of houseItems(model, where.floor, n.kind)) {
       // An overhead belongs to the room its strip reaches into (two rooms can share a wall line).
       if (h.rect && !F.pointInPoly(where.room.poly, ...F.center(h.rect))) continue;
@@ -154,7 +176,7 @@ function audit(model, entries, opts) {
       if (!best || score > best.score) best = { h, ext, score };
     }
     const fromName = `${n.from || (end === 'hi' ? (edge.horiz ? 'E' : 'S') : (edge.horiz ? 'W' : 'N'))}`;
-    const fmt = (a, b) => n.kind === 'outlet' ? `${F.round1(a)}` : `${F.round1(a)}-${F.round1(b)}`;
+    const fmt = (a, b) => (a === b ? `${F.round1(a)}` : `${F.round1(a)}-${F.round1(b)}`);
     const point = c => (edge.horiz ? [c, edge.line] : [edge.line, c]);
     const entry = { ...item, floor: where.floor, room: where.room.id, wall: n.wall, from: fromName, span, lo, hi, n, edge, end, at: [point(lo), point(hi)], inward: edge.out.map(v => (v ? -v : 0)) };
     if (!best) { out.push({ ...entry, status: 'missing', detail: `notes ${fmt(span[0], span[1])} in from ${fromName}; nothing traced there` }); continue; }
@@ -194,19 +216,20 @@ function audit(model, entries, opts) {
   // `at` is the noted span's ends on the wall line, `inward` points into the room, and `matched` is the
   // traced item compared (its index in the floor's list, for outlets).
   return out.map(e => ({ status: e.status, kind: e.kind, name: e.name, floor: e.floor, room: e.room, wall: e.wall, detail: e.detail, offBy: e.offBy,
-    at: e.at, inward: e.inward, matched: e.match ? { ref: e.match.h.ref, index: e.match.h.index } : undefined }));
+    at: e.at, inward: e.inward, matched: e.matched || (e.match ? { ref: e.match.h.ref, index: e.match.h.index } : undefined) }));
 }
 
 // How a noted door differs from the traced one: its type, the room it opens into, and its hinge end.
 function doorDiffs(model, e, d) {
   const out = [], n = e.n;
   if (n.type && n.type !== d.kind) out.push(`${d.kind} in the house file, ${n.type} in the notes`);
-  if (n.opensInto && F.swings(d)) {
+  const folds = d.kind === 'bifold';
+  if (n.opensInto && (F.swings(d) || folds)) {
     const want = findRoom(model, { room: n.opensInto, floor: e.floor });
     if (!want) out.push(`notes say it opens into "${n.opensInto}", which isn't a room`);
     else if (want.room.id !== d.into) out.push(`opens into ${d.into || 'nowhere'} in the house file, ${want.room.id} in the notes`);
   }
-  if (n.hinge && F.swings(d) && d.kind !== 'double') {
+  if (n.hinge && (F.swings(d) || (folds && !d.pair)) && d.kind !== 'double') {
     const horiz = Math.abs(d.b[1] - d.a[1]) < 0.01;
     const end = horiz ? (d.a[0] < d.b[0] ? 'W' : 'E') : (d.a[1] < d.b[1] ? 'N' : 'S');
     if (end !== n.hinge) out.push(`hinged at the ${end} end in the house file, the ${n.hinge} end in the notes`);

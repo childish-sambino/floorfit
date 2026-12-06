@@ -15,6 +15,54 @@ test('inside-walls flags a piece through a wall and skips exceptions', () => {
   assert.deepEqual(kinds({ rules, placements: [['t', 'tv', 1, 50, 270]] }, 'inside-walls'), []);
 });
 
+test('a diagonal wall blocks pieces on its line but not the corner beside it, and its door swings off the line', () => {
+  const f = floor();
+  f.walls.interior.push([200, 100, 240, 140]);
+  const tiny = { tiny: { label: 'Tiny', w: 6, d: 6 } };
+  const at = (x, y, rules = [{ kind: 'inside-walls' }]) => kinds({ rules, catalog: tiny, floors: { main: f }, placements: [['t', 'tiny', x, y]] }, rules[0].kind);
+  assert.deepEqual(at(217, 117), ['t: hits a wall or fixture']);
+  assert.deepEqual(at(200, 130), []);
+  // Just clear of the wall's face, a few inches off the line.
+  assert.deepEqual(at(210, 122), []);
+  assert.deepEqual(F.lineNormal([0, 0], [10, 10]).map(v => Math.round(v * 1000) / 1000), [-0.707, 0.707]);
+  // A door on that line swings to the side its swing names.
+  f.doors.push({ id: 'diag', a: [150, 40], b: [175, 65], swing: 1 });
+  const swing = [{ kind: 'door-swings-clear', rests: false }];
+  assert.deepEqual(at(145, 60, swing), ['t: blocks a door swing']);
+  assert.deepEqual(at(175, 28, swing), []);
+});
+
+test('a level change is walked over but nothing stands across it', () => {
+  const f = floor();
+  f.levels = [{ a: [120, 0], b: [120, 180], label: 'step down 7"' }];
+  const rules = [{ kind: 'inside-walls' }];
+  assert.deepEqual(kinds({ rules, floors: { main: f }, placements: [['b', 'box', 110, 50]] }, 'inside-walls'), ['b: straddles the step down 7"']);
+  assert.deepEqual(kinds({ rules, floors: { main: f }, placements: [['b', 'box', 96, 50]] }, 'inside-walls'), []);
+  assert.deepEqual(kinds({ rules: [{ kind: 'routes', width: 30, rooms: ['living'] }], floors: { main: f }, placements: [['s', 'seat', 160, 20]] }, 'routes'), []);
+});
+
+test('a piece at 45 degrees takes the square around it and faces the next quarter turn', () => {
+  const r = run({ placements: [['b', 'bookcase', 100, 50, 45]] });
+  const p = F.pieces(r.model, 'A')[0], side = (30 + 12) / Math.SQRT2;
+  assert.deepEqual([p.w, p.h].map(v => Math.round(v * 100) / 100), [side, side].map(v => Math.round(v * 100) / 100));
+  assert.deepEqual([p.cx, p.cy].map(v => Math.round(v * 100) / 100), [100 + side / 2, 50 + side / 2].map(v => Math.round(v * 100) / 100));
+  assert.deepEqual(F.facing(p), [1, 0]);
+  assert.throws(() => run({ placements: [['b', 'bookcase', 100, 50, 30]] }), /multiple of 45/);
+});
+
+test('a piece marked hidesWall says the wall behind it wasn\'t seen, so a missing outlet may be there', () => {
+  const rules = [{ kind: 'needs-outlet', pieces: { tags: ['needs-outlet'] }, outlets: { kinds: ['outlet'] } }];
+  const catalog = { lamp: { label: 'Lamp', w: 10, d: 10, tags: ['needs-outlet'] } };
+  const lamp = ['l', 'lamp', 330, 150];
+  const { results } = run({ rules, catalog, placements: [lamp, ['b', 'box', 330, 3, 180, { hidesWall: true }]] });
+  assert.deepEqual(results.map(r => `${r.severity}: ${r.message}`), [
+    'warning: Lamp: new outlet needed in the bedroom; none within 6 ft (the wall behind the Box wasn\'t seen)',
+    'note: Box: wall not seen behind it, so an outlet or other fixture there may be missing from the notes',
+  ]);
+  assert.equal(run({ rules, catalog, placements: [lamp, ['b', 'box', 330, 3, 180]] }).results.length, 1);
+  assert.deepEqual(F.hiddenWall(F.pieces(run({ placements: [['b', 'box', 330, 3, 180]] }).model, 'A')[0]), { x: 330, y: -3, w: 24, h: 6 });
+});
+
 test('door-swings-clear flags a piece in a door swing', () => {
   const rules = [{ kind: 'door-swings-clear' }];
   assert.deepEqual(kinds({ rules, placements: [['b', 'box', 50, 50]] }, 'door-swings-clear'), []);
@@ -31,6 +79,77 @@ test('door-swings-clear flags a piece in a door swing', () => {
   const at = y => kinds({ rules, catalog: tiny, floors: { main: f }, placements: [['t', 'tiny', 243, y]] }, 'door-swings-clear');
   assert.deepEqual(at(30), []);
   assert.deepEqual(at(45), ['t: stands where a door rests open against the wall']);
+});
+
+test('a glass slider counts as a window for furniture in front of it and for a bedroom, unless the rule says not', () => {
+  const f = floor();
+  f.windows = [];
+  f.doors[0] = { id: 'front', a: [100, 180], b: [136, 180], kind: 'slider' };
+  const box = ['b', 'box', 105, 150];
+  assert.deepEqual(kinds({ rules: [{ kind: 'not-in-front-of-window' }], floors: { main: f }, placements: [box] }, 'not-in-front-of-window'), ['b: in front of a window']);
+  assert.deepEqual(kinds({ rules: [{ kind: 'not-in-front-of-window', sliders: false }], floors: { main: f }, placements: [box] }, 'not-in-front-of-window'), []);
+  const glassy = floor();
+  glassy.windows = [];
+  glassy.doors[1] = { id: 'inner', a: [360, 60], b: [360, 96], kind: 'slider' };
+  assert.equal(run({ rules: [{ kind: 'bedroom-has-window' }], floors: { main: glassy } }).results.length, 0);
+  assert.equal(run({ rules: [{ kind: 'bedroom-has-window' }], floors: { main: { ...glassy, doors: [] } } }).results.length, 1);
+});
+
+test('a bifold keeps clear about half a set\'s width in front of it and its folded stack, less than a swinging door', () => {
+  const tiny = { tiny: { label: 'Tiny', w: 4, d: 4 } };
+  const rules = [{ kind: 'door-swings-clear', rests: false }];
+  // The bedroom door, 36 in wide on x = 240, folding east into the bedroom.
+  const at = (door, x, y) => {
+    const f = floor();
+    f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], opensInto: 'bedroom', ...door };
+    return kinds({ rules, catalog: tiny, floors: { main: f }, placements: [['t', 'tiny', x, y]] }, 'door-swings-clear').length;
+  };
+  // One set: 18 in deep across the whole opening. A swinging leaf would reach 36 in.
+  assert.equal(at({ kind: 'bifold' }, 252, 85), 1);
+  assert.equal(at({ kind: 'bifold' }, 262, 85), 0);
+  assert.equal(at({ kind: 'single' }, 262, 61), 1);
+  // A pair: two sets of 18 in, each 9 in deep.
+  assert.equal(at({ kind: 'bifold', pair: true }, 245, 75), 1);
+  assert.equal(at({ kind: 'bifold', pair: true }, 252, 75), 0);
+  const m = F.load(require('./helpers.js').house({ floors: { main: { ...floor(), doors: [{ id: 'c', a: [240, 60], b: [240, 96], kind: 'bifold', swing: 1 }] } } }));
+  const parts = F.foldRects(m.floors.main.doors[0], m.unit.stack);
+  assert.deepEqual(parts.map(r => [r.fold, r.x, r.y, r.w, r.h]), [['sweep', 240, 60, 18, 36], ['stack', 240, 60, 18, 3]]);
+});
+
+test('door zones stop at the back wall of a shallow closet instead of reaching into the room behind it', () => {
+  // A reach-in closet 26 in deep off the living room, inside the bedroom's outline, its door on x = 240.
+  const closet = door => {
+    const f = floor();
+    f.rooms.push({ id: 'closet', name: 'Closet', poly: [[240, 60], [266, 60], [266, 96], [240, 96]] });
+    f.walls.interior.push([240, 60, 266, 60], [266, 60, 266, 96], [266, 96, 240, 96]);
+    f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], opensInto: 'closet', label: 'closet door', ...door };
+    return f;
+  };
+  const flags = (door, x, y, rules) => kinds({ rules, floors: { main: closet(door) }, placements: [['b', 'box', x, y]] });
+  const approach = [{ kind: 'door-approach', depth: 36 }], swing = [{ kind: 'door-swings-clear' }];
+  // In the bedroom behind the closet's back wall: within 36 in of the door, but a wall away.
+  assert.deepEqual(flags({}, 270, 66, approach), []);
+  assert.deepEqual(flags({}, 270, 66, swing), []);
+  assert.deepEqual(flags({ kind: 'bifold', pair: true }, 270, 66, swing), []);
+  // Inside the closet, and on the living room side, the zones still count.
+  assert.deepEqual(flags({}, 214, 66, approach), ['b: blocks the way through the closet door (inner)']);
+  const tiny = { kind: 'door-approach', depth: 36, pieces: { type: 'tiny' } };
+  assert.deepEqual(kinds({ rules: [tiny], catalog: { tiny: { label: 'Tiny', w: 4, d: 4 } }, floors: { main: closet({}) }, placements: [['t', 'tiny', 255, 70]] }), ['t: blocks the way through the closet door (inner)']);
+  const m = F.load(require('./helpers.js').house({ floors: { main: closet({}) } }));
+  assert.deepEqual(F.approachRects(m.floors.main, m.floors.main.doors[1], 36).map(r => [r.x, r.y, r.w, r.h]), [[240, 60, 26, 36], [204, 60, 36, 36]]);
+  assert.ok(m.floors.main.swings.every(r => r.x + r.w <= 266), 'the sweep ends at the back wall');
+  // An open leaf resting along the wall stops where a closet traced inside the room begins.
+  const shelf = door => {
+    const f = floor();
+    f.rooms.push({ id: 'nook', name: 'Nook', poly: [[240, 0], [270, 0], [270, 40], [240, 40]] });
+    f.walls.interior.push([240, 40, 270, 40], [270, 40, 270, 0]);
+    f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], opensInto: 'bedroom', hinge: 'a' };
+    return kinds({ rules: [{ kind: 'door-swings-clear' }], catalog: { tiny: { label: 'Tiny', w: 2, d: 2 } }, floors: { main: f }, placements: [['t', 'tiny', 241, 30]] });
+  };
+  assert.deepEqual(shelf(), []);
+  // From the room around the closet, a zone stops where the closet (the innermost room there) begins.
+  const z = F.clipToRoom(m.floors.main, { a: [300, 66], b: [300, 90] }, [-1, 0], { x: 240, y: 66, w: 60, h: 24 });
+  assert.deepEqual([z.x, z.w], [266, 34]);
 });
 
 test('door-approach flags furniture in front of a doorway but not open floor zones', () => {

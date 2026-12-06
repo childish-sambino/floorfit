@@ -13,12 +13,33 @@
   // Units and directions
   // ---------------------------------------------------------------------------
   const UNITS = {
-    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4 },
-    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10 },
+    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4, stack: 3 },
+    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10, stack: 8 },
   };
   // North is up: y grows to the south.
   const DIRS = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
 
+  // The unit normal of a wall-line segment: +y for one along x, +x for one along y, and for a diagonal, the
+  // side toward +y. A door's `swing` and the sides of windows and overheads are measured along it.
+  function lineNormal(a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    let n = [-dy / len, dx / len];
+    if (n[1] < -1e-9 || (Math.abs(n[1]) <= 1e-9 && n[0] < 0)) n = [-n[0], -n[1]];
+    return [Math.abs(n[0]) < 1e-9 ? 0 : n[0], Math.abs(n[1]) < 1e-9 ? 0 : n[1]];
+  }
+  // The rectangle around a wall-line segment pushed `d0` to `d1` along its normal.
+  function bandOf(a, b, d0, d1) {
+    const n = lineNormal(a, b), pts = [d0, d1].flatMap(d => [[a[0] + n[0] * d, a[1] + n[1] * d], [b[0] + n[0] * d, b[1] + n[1] * d]]);
+    const b0 = boundsOf(pts);
+    return { x: b0.x0, y: b0.y0, w: b0.x1 - b0.x0, h: b0.y1 - b0.y0 };
+  }
+  // Jack kinds every house has, for what a photo audit finds besides outlets. A house's own entries win.
+  const DEFAULT_JACKS = {
+    switch: { noun: 'switch', shape: 'small-square', fill: '#fff', stroke: '#555', legend: 'Switch' },
+    control: { noun: 'control', shape: 'small-square', fill: '#2e8b57', stroke: '#1d5c39', legend: 'Keypad, intercom, or other control' },
+    thermostat: { noun: 'thermostat', shape: 'small-square', fill: '#2ecc71', stroke: '#1d7a45', legend: 'Thermostat' },
+    grille: { noun: 'grille', shape: 'diamond', fill: '#999', stroke: '#555', legend: 'Grille or register' },
+  };
   const COMPASS8 = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   function compass(v) {
     if (Math.abs(v[0]) > Math.abs(v[1])) return v[0] > 0 ? 'east' : 'west';
@@ -64,7 +85,8 @@
     }
     return inside;
   }
-  // Turn a vector clockwise by a rotation in degrees (a multiple of 90).
+  // Turn a vector clockwise by a rotation in degrees. A piece turned to a 45-degree angle faces the next
+  // quarter turn clockwise as far as the rules go.
   function turn(v, rot) {
     let out = v;
     for (let i = 0; i < normRot(rot) / 90; i++) out = [-out[1], out[0]];
@@ -111,7 +133,7 @@
       headClear: house.headClear != null ? house.headClear : unit.headClear,
       kneeOverhang: house.kneeOverhang != null ? house.kneeOverhang : unit.knee,
       activities: house.activities || {}, together: (house.together || []).map(g => new Set(g)),
-      toggles: house.toggles || [], jackKinds: house.jackKinds || {}, labels: house.labels || {},
+      toggles: house.toggles || [], jackKinds: { ...DEFAULT_JACKS, ...(house.jackKinds || {}) }, labels: house.labels || {},
       wall: { ...unit.wall, ...(house.wallThickness || {}) },
       floors: {}, floorOrder: Object.keys(house.floors), options: {}, optionOrder: Object.keys(house.options),
     };
@@ -180,27 +202,53 @@
       jacks: f.jacks || [],
       grilles: f.grilles || [],
       overheads: (f.overheads || []).map(o => ({ ...o, a: T(o.a[0], o.a[1]), b: T(o.b[0], o.b[1]) })),
+      levels: (f.levels || []).map(l => ({ ...l, a: T(l.a[0], l.a[1]), b: T(l.b[0], l.b[1]) })),
     };
     for (const d of floor.doors) {
+      if (d.kind != null && !DOOR_KINDS.includes(d.kind)) throw new Error(`door ${d.id}: unknown kind "${d.kind}" (one of ${DOOR_KINDS.join(', ')})`);
       // `opensInto` (a room id) sets the swing: the leaf opens toward that room's side of the doorway.
-      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], horiz = Math.abs(d.b[1] - d.a[1]) < 0.01, n = horiz ? [0, 1] : [1, 0];
-      if (d.opensInto) {
+      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], n = lineNormal(d.a, d.b);
+      if (d.opensInto === 'outside') {
+        // An outswing door: the leaf opens to the side with no room.
+        const plus = roomAt(floor, m[0] + n[0] * 6, m[1] + n[1] * 6), minus = roomAt(floor, m[0] - n[0] * 6, m[1] - n[1] * 6);
+        if (plus && minus) throw new Error(`door ${d.id} opens outside, but there are rooms on both sides`);
+        d.swing = plus ? -1 : 1;
+      } else if (d.opensInto) {
         const room = floor.rooms.find(r => r.id === d.opensInto);
         if (!room) throw new Error(`door ${d.id} opens into unknown room "${d.opensInto}"`);
         // A room can sit inside another one's outline (a closet traced inside the garage), so a side belongs to
         // the innermost room there.
         d.swing = roomAt(floor, m[0] + n[0] * 6, m[1] + n[1] * 6) === room ? 1 : -1;
       }
+      if (d.hand) {
+        // US handing: stand on the push side (the side the door opens away from), facing the door. A
+        // right-hand door has its hinges on your right.
+        if (d.hand !== 'left' && d.hand !== 'right') throw new Error(`door ${d.id}: hand must be "left" or "right"`);
+        if (d.hinge) throw new Error(`door ${d.id} has both hinge and hand; give one`);
+        const f = [n[0] * d.swing, n[1] * d.swing], right = [f[1] * -1, f[0]];
+        const side = dot([d.a[0] - m[0], d.a[1] - m[1]], right) > 0 ? 'right' : 'left';
+        if (side !== d.hand) [d.a, d.b] = [d.b, d.a];
+      }
       const into = roomAt(floor, m[0] + n[0] * 6 * d.swing, m[1] + n[1] * 6 * d.swing);
       d.into = into ? into.id : null;
     }
-    floor.wallRects = walls.map(w => {
+    floor.wallRects = walls.flatMap(w => {
       const t = (w.exterior ? model.wall.exterior : model.wall.interior) / 2;
-      return { x: Math.min(w.a[0], w.b[0]) - t, y: Math.min(w.a[1], w.b[1]) - t, w: Math.abs(w.b[0] - w.a[0]) + 2 * t, h: Math.abs(w.b[1] - w.a[1]) + 2 * t };
+      const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], len = Math.hypot(dx, dy);
+      if (Math.abs(dx) < 0.01 || Math.abs(dy) < 0.01) {
+        return [{ x: Math.min(w.a[0], w.b[0]) - t, y: Math.min(w.a[1], w.b[1]) - t, w: Math.abs(dx) + 2 * t, h: Math.abs(dy) + 2 * t }];
+      }
+      // A diagonal wall is a chain of small squares along its line, each as wide across the line as the wall
+      // is thick, so collisions stay rectangle against rectangle.
+      const side = 2 * t / ((Math.abs(dx) + Math.abs(dy)) / len), n = Math.ceil(len / (side / 2));
+      return Array.from({ length: n + 1 }, (_, i) => {
+        const c = [w.a[0] + dx * i / n, w.a[1] + dy * i / n];
+        return { x: c[0] - side / 2, y: c[1] - side / 2, w: side, h: side };
+      });
     });
     // Walls and fixed fixtures (counters, stairs, a hearth): furniture can't overlap either.
     floor.obstacles = floor.wallRects.concat(floor.fixtures.map(x => x.rect));
-    floor.swings = swingRects(floor);
+    floor.swings = swingRects(floor, model.unit.stack);
     floor.rests = restRects(floor, model.unit.leaf);
     floor.bounds = boundsOf(floor.rooms.flatMap(r => r.poly));
     for (const o of floor.overheads) o.rect = overheadRect(floor, o);
@@ -231,7 +279,7 @@
   // pair hinges at both ends.
   function leavesOf(d) {
     if (!swings(d)) return [];
-    const horiz = Math.abs(d.b[1] - d.a[1]) < 0.01, n = horiz ? [0, d.swing] : [d.swing, 0];
+    const n0 = lineNormal(d.a, d.b), n = [n0[0] * d.swing, n0[1] * d.swing];
     const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
     return d.kind === 'double' ? [{ hinge: d.a, latch: m, n }, { hinge: d.b, latch: m, n }] : [{ hinge: d.a, latch: d.b, n }];
   }
@@ -249,19 +297,82 @@
     return out;
   }
   // Where an open leaf rests flat along the wall on its hinge side, `depth` out from the wall. A wall that
-  // turns the corner before the leaf's full width stops it there, so the strip ends where the room does.
+  // turns the corner before the leaf's full width stops it there, so the strip ends where the room does,
+  // or where a closet traced inside it begins.
   function restRect(leaf, depth, floor) {
     const { hinge: h, latch, n } = leaf, len = Math.hypot(latch[0] - h[0], latch[1] - h[1]), e = [(latch[0] - h[0]) / len, (latch[1] - h[1]) / len];
     const k = Math.min(depth / 2, 2), off = t => [h[0] - e[0] * t + n[0] * k, h[1] - e[1] * t + n[1] * k];
     const room = floor && roomAt(floor, ...off(0.5));
     let t = len;
-    if (room) for (let s = 1; s <= len; s++) if (!pointInPoly(room.poly, ...off(s))) { t = s - 1; break; }
+    if (room) for (let s = 1; s <= len; s++) if (roomAt(floor, ...off(s)) !== room) { t = s - 1; break; }
     if (t <= 0) return null;
     return rectAround([h, [h[0] - e[0] * t, h[1] - e[1] * t], [h[0] + n[0] * depth, h[1] + n[1] * depth], [h[0] - e[0] * t + n[0] * depth, h[1] - e[1] * t + n[1] * depth]]);
   }
-  function swingRects(floor) {
+  // A door zone (its approach, sweep, or folds) stays in the room on its side of the
+  // door, the innermost room just past the door line as roomAt resolves it, so it never reaches through a
+  // wall into the next room. Marching out from the door line at points across the zone's width, the zone
+  // ends where the first of them leaves that room. A zone deeper than a shallow closet ends at the
+  // closet's back wall. With no room on that side (outdoors), or on a diagonal door, it stands as it is.
+  function clipToRoom(floor, d, n, z) {
+    if (!z || (n[0] && n[1])) return z;
+    const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    const room = roomAt(floor, m[0] + n[0] * 6, m[1] + n[1] * 6);
+    if (!room) return z;
+    const across = n[0] !== 0, sign = across ? n[0] : n[1], line = across ? m[0] : m[1];
+    const far = sign > 0 ? (across ? z.x + z.w : z.y + z.h) : (across ? z.x : z.y), reach = (far - line) * sign;
+    const s0 = across ? z.y : z.x, s1 = across ? z.y + z.h : z.x + z.w, k = Math.max(2, Math.ceil((s1 - s0) / 6));
+    const at = (s, t) => (across ? [line + sign * t, s] : [s, line + sign * t]);
+    let limit = reach;
+    for (let i = 0; i <= k; i++) {
+      const s = Math.min(s1 - 0.5, Math.max(s0 + 0.5, s0 + (s1 - s0) * i / k));
+      // A room traced to the wall's inner face starts a little past the door line; start counting there.
+      let entered = false;
+      for (let t = 0.5; t < limit; t += 1) {
+        const inRoom = roomAt(floor, ...at(s, t)) === room;
+        if (inRoom) entered = true;
+        else if (entered) { limit = t - 0.5; break; }
+      }
+    }
+    if (limit >= reach) return z;
+    if (limit <= 0) return null;
+    const end = line + sign * limit;
+    if (across) return sign > 0 ? { ...z, w: end - z.x } : { ...z, x: end, w: z.x + z.w - end };
+    return sign > 0 ? { ...z, h: end - z.y } : { ...z, y: end, h: z.y + z.h - end };
+  }
+  // Each door's approach zones, `depth` out on both sides, clipped to the room on each side.
+  function approachRects(floor, d, depth) {
+    floor.approach = floor.approach || new Map();
+    const key = `${d.id}:${depth}`;
+    if (!floor.approach.has(key)) {
+      const n = lineNormal(d.a, d.b), back = [-n[0], -n[1]];
+      floor.approach.set(key, [clipToRoom(floor, d, n, bandOf(d.a, d.b, 0, depth)), clipToRoom(floor, d, back, bandOf(d.a, d.b, -depth, 0))].filter(z => z && z.w > 0 && z.h > 0));
+    }
+    return floor.approach.get(key);
+  }
+  function swingRects(floor, stack) {
     const out = [];
-    for (const d of floor.doors) for (const leaf of leavesOf(d)) for (const r of sweepRects(leaf, 4)) out.push({ ...r, door: d.id });
+    const keep = (d, n, r) => { const c = clipToRoom(floor, d, n, r); if (c && c.w > 0 && c.h > 0) out.push({ ...c, door: d.id }); };
+    for (const d of floor.doors) for (const leaf of leavesOf(d)) for (const r of sweepRects(leaf, 4)) keep(d, leaf.n, r);
+    for (const d of floor.doors) {
+      const n0 = lineNormal(d.a, d.b);
+      for (const r of foldRects(d, stack)) keep(d, [n0[0] * d.swing, n0[1] * d.swing], r);
+    }
+    return out;
+  }
+  // A bifold folds as it opens: each set of two panels (one set pivoting at `a`, or a pair meeting in the
+  // middle) sweeps about half its own width out from the door line, and folded, stacks `stack` wide at its
+  // jamb, as deep as a panel.
+  function foldRects(d, stack) {
+    if (d.kind !== 'bifold') return [];
+    const n0 = lineNormal(d.a, d.b), n = [n0[0] * d.swing, n0[1] * d.swing], m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    const sets = d.pair ? [[d.a, m], [d.b, m]] : [[d.a, d.b]];
+    const out = [];
+    for (const [j, e] of sets) {
+      const len = Math.hypot(e[0] - j[0], e[1] - j[1]), depth = len / 2, u = [(e[0] - j[0]) / len, (e[1] - j[1]) / len];
+      const at = (s, t) => [j[0] + u[0] * s + n[0] * t, j[1] + u[1] * s + n[1] * t];
+      out.push({ ...rectAround([at(0, 0), at(len, 0), at(0, depth), at(len, depth)]), fold: 'sweep' });
+      out.push({ ...rectAround([at(0, 0), at(Math.min(stack, len), 0), at(0, depth), at(Math.min(stack, len), depth)]), fold: 'stack' });
+    }
     return out;
   }
   function restRects(floor, depth) {
@@ -269,22 +380,19 @@
     for (const d of floor.doors) for (const leaf of leavesOf(d)) { const r = restRect(leaf, depth, floor); if (r) out.push({ ...r, door: d.id }); }
     return out;
   }
-  // Doors with a leaf that swings: not overhead doors, open doorways, sliders, or pocket doors.
-  function swings(d) { return !['overhead', 'opening', 'slider', 'pocket'].includes(d.kind); }
+  const DOOR_KINDS = ['single', 'double', 'bifold', 'slider', 'pocket', 'overhead', 'opening'];
+  // Doors with a leaf that swings: not overhead doors, open doorways, sliders, pocket doors, or bifolds.
+  function swings(d) { return !['overhead', 'opening', 'slider', 'pocket', 'bifold'].includes(d.kind); }
   function windowRects(floor, depth) {
-    return floor.windows.map(w => {
-      const [x1, y1] = w.a, [x2, y2] = w.b;
-      return { x: Math.min(x1, x2) - (x1 === x2 ? depth : 0), y: Math.min(y1, y2) - (y1 === y2 ? depth : 0), w: Math.abs(x2 - x1) + (x1 === x2 ? 2 * depth : 0), h: Math.abs(y2 - y1) + (y1 === y2 ? 2 * depth : 0) };
-    });
+    return floor.windows.map(w => bandOf(w.a, w.b, -depth, depth));
   }
   // The floor strip under a wall-mounted overhead: `depth` out from its wall segment, on the side `normal`
   // points to, or else the side a room is on.
   function overheadRect(floor, o) {
-    const horiz = Math.abs(o.b[1] - o.a[1]) < 0.01;
     let n = o.normal;
     if (!n) {
       const m = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2], k = (o.depth || 0) / 2 + 3;
-      n = horiz ? [0, 1] : [1, 0];
+      n = lineNormal(o.a, o.b);
       if (!roomAt(floor, m[0] + n[0] * k, m[1] + n[1] * k)) n = [-n[0], -n[1]];
     }
     const xs = [o.a[0], o.b[0], o.a[0] + n[0] * o.depth, o.b[0] + n[0] * o.depth];
@@ -293,9 +401,8 @@
   }
   // The windows on a room's edge: the room is on one side of the window's midpoint.
   function windowsOf(floor, room) {
-    return floor.windows.filter(w => {
-      const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], horiz = Math.abs(w.b[1] - w.a[1]) < 0.01;
-      const n = horiz ? [0, 1] : [1, 0];
+    return floor.windows.concat(floor.doors.filter(d => d.kind === 'slider')).filter(w => {
+      const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], n = lineNormal(w.a, w.b);
       return [8, -8].some(k => pointInPoly(room.poly, m[0] + n[0] * k, m[1] + n[1] * k));
     });
   }
@@ -334,8 +441,7 @@
   // A door on a room's edge: one side of its midpoint is inside the room.
   function doorsOf(floor, room) {
     return floor.doors.filter(d => {
-      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], horiz = Math.abs(d.b[1] - d.a[1]) < 0.01;
-      const n = horiz ? [0, 1] : [1, 0];
+      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], n = lineNormal(d.a, d.b);
       return [6, -6].some(k => pointInPoly(room.poly, m[0] + n[0] * k, m[1] + n[1] * k));
     });
   }
@@ -361,7 +467,13 @@
       const v = s.variants && s.variants[t.id];
       if (v && toggles && toggles[t.id]) { if (v.w != null) w = v.w; if (v.d != null) d = v.d; }
     }
-    return normRot(rot) % 180 === 0 ? [w, d] : [d, w];
+    return footprint(w, d, rot);
+  }
+  // The rect a piece takes at a turn: its own size, or for a 45-degree angle, the square around it.
+  function footprint(w, d, rot) {
+    const r = normRot(rot);
+    if (r % 90 !== 0) { const b = (w + d) / Math.SQRT2; return [b, b]; }
+    return r % 180 === 0 ? [w, d] : [d, w];
   }
   // An option's pieces where it places them: centers, so rotating and resizing stay put.
   // The result is cached on the model and shared: treat it as read-only.
@@ -372,7 +484,8 @@
     if (model.defaultsCache[optionId]) return model.defaultsCache[optionId];
     return (model.defaultsCache[optionId] = option.placements.map(p => {
       const s = model.catalog[p.type], rot = normRot(p.rot);
-      const [w0, d0] = rot % 180 === 0 ? [s.w, s.d] : [s.d, s.w];
+      if (rot % 45 !== 0) throw new Error(`placement ${p.id}: rot must be a multiple of 45`);
+      const [w0, d0] = footprint(s.w, s.d, rot);
       return { id: p.id, type: p.type, floor: p.floor, rot, cx: p.x + w0 / 2, cy: p.y + d0 / 2 };
     }));
   }
@@ -414,6 +527,11 @@
   }
   const rectOf = p => ({ x: p.cx - p.w / 2, y: p.cy - p.h / 2, w: p.w, h: p.h });
   function facing(p) { return turn(DIRS[p.spec.front] || DIRS.north, p.rot); }
+  // The strip of wall behind a piece, 6 in deep past its back.
+  function hiddenWall(p) {
+    const f = facing(p);
+    return edgeBand(rectOf(p), [-f[0], -f[1]], 6, 0);
+  }
   // Where a piece faces from: its back plane, front plane, center, and half its width. Uses the catalog size.
   function frontInfo(p) {
     const r = rectOf(p), f = facing(p), c = center(r), d = p.spec.d / 2;
@@ -630,6 +748,12 @@
       placeChairs(ctx);
       for (const rule of model.rules) if (rule.kind === 'walkway') walkwayRects(ctx, rule);
       for (const rule of model.rules) if (rule.kind !== 'faces') RULES[rule.kind](ctx, rule);
+      // Pieces marked `hidesWall` stood against a wall nobody could see, so the notes say nothing about it.
+      for (const p of ctx.list) {
+        if (!p.placement.hidesWall) continue;
+        ctx.results.push({ severity: 'note', rule: 'hidden-wall', kind: 'hidden-wall', floor: fk, pieces: [p.id], reasons: { [p.id]: 'the wall behind it wasn\'t seen' },
+          message: `${p.label}: wall not seen behind it, so an outlet or other fixture there may be missing from the notes` });
+      }
       out.floors[fk] = { results: ctx.results, walkways: ctx.walkways, chairs: ctx.chairs, faced: ctx.faced, usedBy: ctx.usedBy };
       out.results.push(...ctx.results);
     }
@@ -753,7 +877,12 @@
   const RULES = {
     'inside-walls'(ctx, rule) {
       for (const p of ctx.select(rule.pieces, rule.except)) {
-        if (ctx.obstacles.some(w => overlap(rectOf(p), w))) emit(ctx, rule, [p], rule.reason || 'hits a wall or fixture');
+        const r = rectOf(p);
+        if (ctx.obstacles.some(w => overlap(r, w))) emit(ctx, rule, [p], rule.reason || 'hits a wall or fixture');
+        // A step or sunken edge: people walk over it, but nothing may stand across it.
+        const inner = { x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 };
+        const step = ctx.floor.levels.find(l => segmentHitsRect(l.a, l.b, inner));
+        if (step) emit(ctx, rule, [p], rule.reason || `straddles ${step.label ? 'the ' + step.label : 'a level change'}`);
       }
     },
     'door-swings-clear'(ctx, rule) {
@@ -769,11 +898,7 @@
       const depth = rule.depth != null ? rule.depth : 36;
       for (const d of ctx.floor.doors) {
         if (d.kind === 'overhead' || (rule.doors && !rule.doors.includes(d.id))) continue;
-        const horiz = Math.abs(d.b[1] - d.a[1]) < 0.01;
-        const lo = horiz ? Math.min(d.a[0], d.b[0]) : Math.min(d.a[1], d.b[1]), len = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
-        const zones = [-1, 1].map(s => horiz
-          ? { x: lo, y: s > 0 ? d.a[1] : d.a[1] - depth, w: len, h: depth }
-          : { x: s > 0 ? d.a[0] : d.a[0] - depth, y: lo, w: depth, h: len });
+        const zones = approachRects(ctx.floor, d, depth);
         // Open floor zones are walkable, so they don't block a doorway.
         for (const p of ctx.select(rule.pieces, rule.except)) {
           if (!p.spec.zone && zones.some(z => overlap(rectOf(p), z))) emit(ctx, rule, [p], rule.reason || `blocks the way through ${d.label ? 'the ' + d.label : 'a door'} (${d.id})`);
@@ -781,7 +906,9 @@
       }
     },
     'not-in-front-of-window'(ctx, rule) {
-      const wins = windowRects(ctx.floor, rule.depth != null ? rule.depth : ctx.model.unit.window);
+      const depth = rule.depth != null ? rule.depth : ctx.model.unit.window;
+      // A glass slider is glazing too, unless the rule says `sliders: false`.
+      const wins = windowRects(ctx.floor, depth).concat(rule.sliders === false ? [] : ctx.floor.doors.filter(d => d.kind === 'slider').map(d => bandOf(d.a, d.b, -depth, depth)));
       // Open floor zones aren't furniture, so they may sit in front of a window. So may a piece marked
       // `allowUnderWindow` (in the catalog or the placement) or one the rule's `allowUnderWindow` selects.
       for (const p of ctx.select(rule.pieces, rule.except)) {
@@ -945,7 +1072,10 @@
         const where = `${room ? 'in the ' + roomName(room) : ''}${screen ? ` on the ${wallName(screen.f)} wall` : ''}`;
         const reach = ctx.len(rule.reach != null ? rule.reach : 72);
         const none = screen ? `none on that wall within ${reach} of the screen` : `none within ${reach}`;
-        emit(ctx, rule, [p], reason, { detail, message: `${p.label}: ${base} ${where}; ${none}`.replace(/\s+;/, ';') });
+        // A wall nobody saw (behind a piece that hides it) may have an outlet the notes couldn't record.
+        const hidden = ctx.list.filter(q => q !== p && q.placement.hidesWall && ctx.roomOf(q) === room).map(q => q.label);
+        const unseen = hidden.length ? ` (the wall behind the ${hidden.join(' and the ')} wasn't seen)` : '';
+        emit(ctx, rule, [p], reason, { detail, message: `${p.label}: ${base} ${where}; ${none}${unseen}`.replace(/\s+;/, ';') });
       }
     },
     'open-sides'(ctx, rule) {
@@ -1214,8 +1344,8 @@
   }
   // A point `k` inside a room from a door's midpoint.
   function doorInside(door, room, k) {
-    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2], horiz = Math.abs(door.b[1] - door.a[1]) < 0.01;
-    let n = horiz ? [0, 1] : [1, 0];
+    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2];
+    let n = lineNormal(door.a, door.b);
     if (!pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6)) n = [-n[0], -n[1]];
     return [m[0] + n[0] * k, m[1] + n[1] * k];
   }
@@ -1317,8 +1447,8 @@
   // fraction is the share of sample points any of those eyes can see. An outside door (nothing but outdoors
   // beyond it) looks from just inside the threshold instead.
   function doorEyes(floor, room, door) {
-    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2], horiz = Math.abs(door.b[1] - door.a[1]) < 0.01;
-    let n = horiz ? [0, 1] : [1, 0];
+    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2];
+    let n = lineNormal(door.a, door.b);
     if (!pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6)) n = [-n[0], -n[1]];
     const along = t => [door.a[0] + (door.b[0] - door.a[0]) * t, door.a[1] + (door.b[1] - door.a[1]) * t];
     const at = (t, depth) => { const p = along(t); return [p[0] + n[0] * depth, p[1] + n[1] * depth]; };
@@ -1333,11 +1463,10 @@
     const len = Math.hypot(door.b[0] - door.a[0], door.b[1] - door.a[1]);
     const hinges = door.kind === 'double' ? [[door.a, len / 2], [door.b, len / 2]] : [[door.a, len]];
     // Open, a leaf stands square to the wall at its hinge, on the side it swings to.
-    const horiz = Math.abs(door.b[1] - door.a[1]) < 0.01, s = door.swing > 0 ? 1 : -1;
-    const dir = horiz ? [0, s] : [s, 0];
+    const n0 = lineNormal(door.a, door.b), s = door.swing > 0 ? 1 : -1, dir = [n0[0] * s, n0[1] * s];
     return hinges.map(([h, l]) => {
-      const e = [h[0] + dir[0] * l, h[1] + dir[1] * l];
-      return { x: Math.min(h[0], e[0]) - (horiz ? 1 : 0), y: Math.min(h[1], e[1]) - (horiz ? 0 : 1), w: Math.abs(e[0] - h[0]) + (horiz ? 2 : 0), h: Math.abs(e[1] - h[1]) + (horiz ? 0 : 2) };
+      const e = [h[0] + dir[0] * l, h[1] + dir[1] * l], r = rectAround([h, e]);
+      return { x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 };
     });
   }
   function visibleFraction(floor, room, door, r) {
@@ -1384,7 +1513,7 @@
 
   return {
     UNITS, DIRS, load, evaluate, pieces, defaultPieces, toggleState, dims, rectOf, facing, frontInfo,
-    clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
+    DOOR_KINDS, lineNormal, footprint, hiddenWall, foldRects, approachRects, clipToRoom, clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
     doorsOf, entryDoor, swings, nearestOutlet, freeDistance, selects, has, jackMatches, jackNoun, normRot, turn,
     overlap, rectGap, center, corners, pointInPoly, segmentHitsRect, pathExists, walkFrom, edgeBand, boundsOf, compass, wallName,
     visibleFraction, windowsOf, overheadRect, together, neverTogether, counterFor, seatedZone, isSeat,

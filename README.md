@@ -41,7 +41,7 @@ floorfit place examples/sample-house/house.json --option A --piece bookcase --ro
 floorfit check <house.json> [--option ID ...] [--moves export.json] [--toggle ID ...] [--json]
 ```
 
-For each option and floor: PASS or FAIL, each conflict and warning, how far the nearest outlet is for pieces that need one, and how much room each clearance zone and bed side has. `--moves` applies a file from the viewer's Export feedback button first. `--toggle` turns on a layout toggle, like a table leaf. Exits 1 if any checked option has a conflict.
+For each option and floor: PASS or FAIL, each conflict and warning, how far the nearest outlet is for pieces that need one, and how much room each clearance zone and bed side has. A `note` line marks something nobody could see, like the wall behind a piece marked `hidesWall`. `--moves` applies a file from the viewer's Export feedback button first. `--toggle` turns on a layout toggle, like a table leaf. Exits 1 if any checked option has a conflict.
 
 ### place
 
@@ -62,10 +62,20 @@ Tries every position on a grid (the house's snap, 3 in by default) plus every sp
 ### audit
 
 ```sh
-floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--json]
+floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--independent] [--json]
 ```
 
-Compares fixture notes taken in the house (windows, overheads, outlets, and doors, by room, wall, and distance from a corner) with what's traced, and lists each as ok, off, missing, or unverified. Run it after tracing and after each round of notes. See [the notes format](docs/house-format.md#fixture-notes-for-floorfit-audit). Exits 1 when anything is off, missing, or in a room the house file doesn't have.
+Compares fixture notes taken in the house (windows, overheads, doors, and outlets, switches, controls, thermostats, and grilles, by room, wall, and distance from a corner, or at a point) with what's traced, and lists each as ok, off, missing, or unverified. Run it after tracing and after each round of notes. See [the notes format](docs/house-format.md#fixture-notes-for-floorfit-audit). Exits 1 when anything is off, missing, or in a room the house file doesn't have.
+
+Notes and a trace made from the same photos agree with each other even where both are wrong, so `audit` warns that a match isn't proof. Pass `--independent` when the notes come from a tape measure, a dimensioned plan, or the person's own review.
+
+### frames
+
+```sh
+floorfit frames <video> -o <dir> [--fps 6] [--per 0.5] [--no-sheets] [--json]
+```
+
+Pulls stills from a walkthrough video for tracing and the fixture audit. It extracts `--fps` frames a second, scores each one's sharpness by edge strength, and keeps the sharpest in each `--per`-second interval as `t<seconds>.jpg` (`t012.50.jpg`), so a frame's name says where it is in the video. It writes `sharpest.csv` (file, seconds, sharpness) and contact sheets of 20 frames labeled with their times (`sheet-001.jpg`). A phone video held upright, or recorded in HDR, comes out upright in ordinary 8-bit JPEGs. It needs ffmpeg, and ImageMagick for the sheets; if one is missing it says which and exits 2 (`--no-sheets` skips ImageMagick).
 
 ### build
 
