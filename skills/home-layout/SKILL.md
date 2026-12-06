@@ -31,10 +31,15 @@ Restate the answers as rules and read them back.
 
 Sometimes the job is to record how a home is furnished now (someone else's place, a rental before move-out, the current home before a move), not to plan it. Then:
 
-- Keep the physical rules and the defaults: `inside-walls`, `door-swings-clear`, `door-approach`, `no-overlap`, `clearance`, `open-footprint`, `access`, the window rule, `overheads`, and `routes`. Their conflicts are facts about the room (the dresser does block the closet door).
+- Give the option `"mode": "as-is"`. Reality can't break physics, so in a record a `physical` conflict (two solid pieces in one spot, a piece through a wall or fixture or across a step, a piece taller than the cabinet over it) shows red as a trace error, and every other rule's result is a finding, drawn in a neutral outline.
+- Keep the physical rules (`inside-walls`, `no-overlap`, `overheads`) and the fit rules and defaults (`door-swings-clear`, `door-approach`, `clearance`, `open-footprint`, `access`, the window rule, and `routes`). Fit findings are facts about the room (the dresser does block the closet door).
 - Drop the household's preferences: what faces what, which room may hold what, what should be hidden from a door. Nobody chose this layout against them.
-- Title the option as a record, with the date it was filmed ("As filmed (Mar 3)"), and say in its summary that its conflicts describe the home as found and aren't advice.
+- Title the option as a record, with the date it was filmed ("As filmed (Mar 3)").
 - Place each piece where the video shows it. A piece standing against a wall nobody could see behind (a bookcase, a bed, a stacked dresser) gets `hidesWall: true`, so the viewer marks that wall and `check` says the wall wasn't seen instead of implying there's no outlet there.
+- The record isn't done until `floorfit check` shows zero trace errors. Each one is a bug or a measurement error: re-measure from the frames, re-trace the wall or the piece, or ask the person. Never move a piece to a spot the video contradicts just to clear the red, and never leave red knowingly. If the engine itself is wrong, say so in the report.
+- Findings are information for the person: where the house falls short of the rules as it stands. Report them; don't "fix" them by moving furniture away from where it really stands.
+
+In plan mode (the default), nothing changes: every class of rule blocks.
 
 ## 2. Trace the plan
 

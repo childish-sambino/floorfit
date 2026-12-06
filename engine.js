@@ -144,12 +144,16 @@
     for (const fk of model.floorOrder) model.floors[fk] = loadFloor(model, fk, house.floors[fk]);
     for (const id of model.optionOrder) model.options[id] = resolveOption(house, id, []);
     for (const id of model.optionOrder) {
+      if (!MODES.includes(model.options[id].mode)) throw new Error(`option ${id}: unknown mode "${model.options[id].mode}" (plan or as-is)`);
       for (const p of model.options[id].placements) {
         if (!model.catalog[p.type]) throw new Error(`option ${id}: piece "${p.id}" has unknown type "${p.type}"`);
         if (!model.floors[p.floor]) throw new Error(`option ${id}: piece "${p.id}" is on unknown floor "${p.floor}"`);
       }
     }
-    for (const rule of model.rules) if (!RULES[rule.kind]) throw new Error(`rule ${rule.index}: unknown kind "${rule.kind}"`);
+    for (const rule of model.rules) {
+      if (!RULES[rule.kind]) throw new Error(`rule ${rule.index}: unknown kind "${rule.kind}"`);
+      if (rule.class != null && !CLASSES.includes(rule.class)) throw new Error(`rule ${rule.index}: unknown class "${rule.class}" (${CLASSES.join(', ')})`);
+    }
     return model;
   }
 
@@ -261,6 +265,8 @@
     if (seen.includes(id)) throw new Error(`option "${id}" extends itself`);
     const own = { ...o };
     delete own.extends; delete own.remove; delete own.add;
+    // An option's mode isn't inherited: a plan that starts from a record of the house is still a plan.
+    own.mode = o.mode || 'plan';
     if (!o.extends) return { id, ...own, uses: o.uses || {}, useNotes: o.useNotes || {}, warnings: o.warnings || [], placements: o.placements || [] };
     const base = resolveOption(house, o.extends, seen.concat(id));
     const drop = new Set([...(o.remove || []), ...(o.add || []).map(p => p.id)]);
@@ -651,6 +657,24 @@
   // Evaluation
   // ---------------------------------------------------------------------------
   const DEFAULT_SEVERITY = { 'needs-outlet': 'warning', chairs: 'warning' };
+  // What breaking a rule means. `physical`: something reality can't do (two solid pieces in one spot, a
+  // piece through a wall or fixture or across a step, a piece taller than the cabinet it stands under). In a
+  // record of a house as it stands, that's a trace or measurement error. `fit`: the room doesn't work well
+  // (a blocked door swing, window, access zone, or way through, no outlet). `preference`: the household's
+  // own rules. A rule's `class` in the house file overrides its kind's.
+  const RULE_CLASS = {
+    'inside-walls': 'physical', 'no-overlap': 'physical',
+    'door-swings-clear': 'fit', 'door-approach': 'fit', 'not-in-front-of-window': 'fit', access: 'fit', 'bedroom-has-window': 'fit',
+    clearance: 'fit', 'open-footprint': 'fit', 'near-fixture': 'fit', 'on-fixture': 'fit', 'fixture-clear': 'fit', 'needs-outlet': 'fit',
+    reachable: 'fit', routes: 'fit', overheads: 'fit', 'counter-seats': 'fit', walkway: 'fit', chairs: 'fit',
+    faces: 'preference', between: 'preference', 'same-room': 'preference', 'floor-only': 'preference', 'room-allows': 'preference',
+    'room-forbids': 'preference', 'open-sides': 'preference', 'in-room': 'preference', 'one-per-room': 'preference',
+    'distinct-screens': 'preference', spread: 'preference', exists: 'preference', 'visible-from-door': 'preference',
+    'same-across-options': 'preference', cluster: 'preference',
+  };
+  const CLASSES = ['physical', 'fit', 'preference'];
+  const MODES = ['plan', 'as-is'];
+  const TRACE_ERROR = 'physically impossible; the trace or a measurement is wrong';
 
   function makeCtx(model, option, floorKey, all, every, toggles, allOptions) {
     const floor = model.floors[floorKey];
@@ -681,9 +705,30 @@
     if (ctx.seen.has(key)) return;
     ctx.seen.add(key);
     ctx.results.push({
-      severity: rule.severity || DEFAULT_SEVERITY[rule.kind] || 'conflict', rule: rule.id || rule.kind, kind: rule.kind,
+      severity: rule.severity || DEFAULT_SEVERITY[rule.kind] || 'conflict', rule: rule.id || rule.kind, kind: rule.kind, class: classOf(rule, extra),
       floor: ctx.floorKey, pieces: subjects.map(s => s.id), reasons, message, ...(extra && extra.detail ? { detail: extra.detail } : {}),
     });
+  }
+  // A result's class: the house's `class` for the rule, or else the kind's, unless the kind says this one
+  // result is (or isn't) physically impossible (two pieces overlapping when one is open floor; a piece
+  // standing under a cabinet it's taller than).
+  function classOf(rule, extra) {
+    if (rule.class) return rule.class;
+    const cls = RULE_CLASS[rule.kind];
+    if (!extra || extra.physical == null) return cls;
+    return extra.physical ? 'physical' : cls === 'physical' ? 'fit' : cls;
+  }
+  // In a record of the house as it stands (`mode: "as-is"`), a physical conflict is a trace error, and
+  // every other result is a finding: where the house falls short of the rules, not something to fix.
+  function asIs(results) {
+    for (const r of results) {
+      if (r.severity === 'note') continue;
+      if (r.class === 'physical') {
+        r.severity = 'conflict'; r.traceError = true;
+        r.message = `${r.message} (${TRACE_ERROR})`;
+        for (const id of Object.keys(r.reasons)) r.reasons[id] = `${r.reasons[id]} (trace error)`;
+      } else { r.was = r.severity; r.severity = 'finding'; }
+    }
   }
   const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
 
@@ -740,7 +785,9 @@
     if (!option) throw new Error(`unknown option "${optionId}"`);
     const all = opts.pieces || pieces(model, optionId, { toggles, state: opts.state });
     const every = pieces(model, optionId, { toggles, state: opts.state, everything: true });
-    const out = { option: optionId, title: option.title, toggles, pass: true, results: [], floors: {} };
+    // The placer evaluates in plan mode even on a record, so it never places a piece where a rule says no.
+    const mode = opts.mode || option.mode;
+    const out = { option: optionId, title: option.title, mode, toggles, pass: true, results: [], floors: {} };
     for (const fk of opts.floors || model.floorOrder) {
       const ctx = makeCtx(model, option, fk, all, every, toggles, opts.allOptions);
       // Facing comes first: what each piece faces feeds the screen and outlet rules.
@@ -754,6 +801,7 @@
         ctx.results.push({ severity: 'note', rule: 'hidden-wall', kind: 'hidden-wall', floor: fk, pieces: [p.id], reasons: { [p.id]: 'the wall behind it wasn\'t seen' },
           message: `${p.label}: wall not seen behind it, so an outlet or other fixture there may be missing from the notes` });
       }
+      if (mode === 'as-is') asIs(ctx.results);
       out.floors[fk] = { results: ctx.results, walkways: ctx.walkways, chairs: ctx.chairs, faced: ctx.faced, usedBy: ctx.usedBy };
       out.results.push(...ctx.results);
     }
@@ -950,7 +998,8 @@
         if ((a.spec.zone || b.spec.zone) && (a.spec.zone || isMovable(a)) && (b.spec.zone || isMovable(b)) && neverTogether(ctx.model, a, b)) continue;
         if (fitsUnder(a, b) || fitsUnder(b, a)) continue;
         if (overlap(rectOf(a), rectOf(b))) {
-          emit(ctx, rule, [a, b], null, { reasons: { [a.id]: 'overlaps ' + b.spec.label, [b.id]: 'overlaps ' + a.spec.label }, message: `${a.label} overlaps ${b.label}` });
+          // Open floor isn't solid: furniture on a play rug or a workout mat is a fit problem, not an impossible one.
+          emit(ctx, rule, [a, b], null, { reasons: { [a.id]: 'overlaps ' + b.spec.label, [b.id]: 'overlaps ' + a.spec.label }, message: `${a.label} overlaps ${b.label}`, physical: !a.spec.zone && !b.spec.zone });
         }
       }
     },
@@ -1199,7 +1248,7 @@
         for (const p of ctx.select(rule.pieces, rule.except)) {
           if (p === h.piece || p.spec.zone || p.spec.mounted || !overlap(rectOf(p), h.rect)) continue;
           if (p.height == null) emit(ctx, rule, [p], `under ${at(h)}, and its height isn't known`);
-          else if (p.height >= h.bottom) emit(ctx, rule, [p], `${hgt(p.height)} tall, under ${at(h)}`);
+          else if (p.height >= h.bottom) emit(ctx, rule, [p], `${hgt(p.height)} tall, under ${at(h)}`, { physical: true });
         }
         if (h.bottom >= clear) continue;
         // Where people stand up, walk, or work out, an overhead lower than headClear is a head strike.
@@ -1513,7 +1562,7 @@
 
   return {
     UNITS, DIRS, load, evaluate, pieces, defaultPieces, toggleState, dims, rectOf, facing, frontInfo,
-    DOOR_KINDS, lineNormal, footprint, hiddenWall, foldRects, approachRects, clipToRoom, clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
+    DOOR_KINDS, RULE_CLASS, lineNormal, footprint, hiddenWall, foldRects, approachRects, clipToRoom, clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
     doorsOf, entryDoor, swings, nearestOutlet, freeDistance, selects, has, jackMatches, jackNoun, normRot, turn,
     overlap, rectGap, center, corners, pointInPoly, segmentHitsRect, pathExists, walkFrom, edgeBand, boundsOf, compass, wallName,
     visibleFraction, windowsOf, overheadRect, together, neverTogether, counterFor, seatedZone, isSeat,

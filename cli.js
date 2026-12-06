@@ -145,8 +145,9 @@ function check(args) {
     const ev = F.evaluate(model, key, { toggles, state });
     const pieces = F.pieces(model, key, { toggles, state });
     report.options.push({
-      id: key, title: model.options[key].title || key, pass: ev.pass, moved: (state || []).map(s => s.id),
-      results: ev.results.map(r => ({ severity: r.severity, rule: r.rule, kind: r.kind, floor: r.floor, pieces: r.pieces, message: r.message })),
+      id: key, title: model.options[key].title || key, mode: ev.mode, pass: ev.pass, moved: (state || []).map(s => s.id),
+      results: ev.results.map(r => ({ severity: r.severity, class: r.class, ...(r.traceError ? { traceError: true } : {}), ...(r.was ? { was: r.was } : {}),
+        rule: r.rule, kind: r.kind, floor: r.floor, pieces: r.pieces, message: r.message })),
       outlets: outletLines(model, ev, pieces), clearances: clearanceLines(model, pieces),
     });
   }
@@ -161,17 +162,23 @@ function formatCheck(model, report) {
   if (on.length) out.push(`Toggles on: ${on.join(', ')}`);
   for (const o of report.options) {
     out.push(`${o.pass ? 'PASS' : 'FAIL'}  ${o.title}${o.moved.length ? `  (with ${o.moved.length} moved: ${o.moved.join(', ')})` : ''}`);
+    if (o.mode === 'as-is') out.push('  A record of the house as it stands: a trace error is something reality can\'t do, so the trace or a measurement is wrong.');
     for (const fk of model.floorOrder) {
       const results = o.results.filter(r => r.floor === fk);
       const outlets = o.outlets.filter(l => l.floor === fk), clear = o.clearances.filter(l => l.floor === fk);
       if (!results.length && !outlets.length && !clear.length) continue;
       out.push(`  ${model.floors[fk].title}`);
-      for (const r of results.filter(x => x.severity === 'conflict')) out.push(`    conflict  ${r.message}`);
+      for (const r of results.filter(x => x.severity === 'conflict')) out.push(`    ${r.traceError ? 'trace error' : 'conflict '} ${r.message}`);
       for (const r of results.filter(x => x.severity === 'warning')) out.push(`    warning   ${r.message}`);
       for (const r of results.filter(x => x.severity === 'preference')) out.push(`    prefer    ${r.message}`);
       for (const r of results.filter(x => x.severity === 'note')) out.push(`    note      ${r.message}`);
       for (const l of outlets) out.push(`    outlet    ${l.label}: ${l.distance == null ? 'no outlet on its side of the wall' : `nearest is ${F.fmtDist(l.distance, model.units)} away (${l.outlet})`}`);
       for (const l of clear) out.push(`    clearance ${l.label}: ${l.text}`);
+      const findings = results.filter(x => x.severity === 'finding');
+      if (findings.length) {
+        out.push('    Findings: where the house falls short of the rules');
+        for (const r of findings) out.push(`      ${r.message}`);
+      }
     }
   }
   const failed = report.options.filter(o => !o.pass).length;

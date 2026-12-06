@@ -75,3 +75,22 @@ test('the viewer hatches unseen rooms and hidden walls, draws steps, turns angle
   assert.match(legend, /Switch/);
   assert.doesNotMatch(legend, /Thermostat/);
 });
+
+test('a record of the house says so, outlines findings in a neutral color, and keeps red for trace errors', () => {
+  const nodes = draw(house({
+    rules: [{ kind: 'not-in-front-of-window' }, { kind: 'no-overlap' }],
+    options: { R: { title: 'As found', mode: 'as-is', placements: [
+      { id: 'b', type: 'box', floor: 'main', x: 3, y: 60, rot: 0 },
+      { id: 'c', type: 'bookcase', floor: 'main', x: 100, y: 3, rot: 0 }, { id: 'd', type: 'bookcase', floor: 'main', x: 110, y: 6, rot: 0 }] } },
+  }));
+  assert.ok(nodes.some(n => n.className === 'record' && /as it stands/.test(n.textContent)), 'record line under the title');
+  const outlined = nodes.filter(n => n.tagName === 'rect' && n.attrs.class === 'finding');
+  assert.equal(outlined.length, 1, 'the box in front of the window is outlined as a finding');
+  const fills = nodes.filter(n => n.tagName === 'rect' && n.attrs.fill === '#f6c3c3');
+  assert.equal(fills.length, 2, 'only the two overlapping bookcases are red');
+  const legend = nodes.map(n => n._html || '').join(' ');
+  assert.match(legend, /Trace error/);
+  assert.match(legend, /Finding: where the house falls short/);
+  assert.doesNotMatch(legend, /Conflict: wall/);
+  assert.ok(nodes.some(n => n.className === 'finding' && /in front of a window/.test(n.textContent)), 'findings listed under the plan');
+});

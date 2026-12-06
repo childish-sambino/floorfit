@@ -151,6 +151,8 @@ Each piece of furniture is a catalog entry, keyed by its type:
 
 Options show as tabs in file order, labeled "Option A" and so on. Set `tab` to label one differently (`"tab": "Plan"`).
 
+`mode` is `"plan"` (the default) or `"as-is"`. A plan is a layout someone might choose, and every rule's conflicts fail it. An as-is option is a record of the house as it stands (filmed, photographed, or walked): reality can't break physics, so a `physical` conflict there is a trace error ("physically impossible; the trace or a measurement is wrong"), and it still fails the option. Every other result becomes a finding: where the house falls short of the rules. Findings are drawn in a neutral outline, listed under "Findings" in `check`, and never fail the option. The viewer says the option is a record and that red means a trace error. `mode` isn't inherited through `extends`, so a plan that starts from a record is a plan. The placer always checks in plan mode.
+
 A placement's `x` and `y` are its top-left corner at the catalog size, and `rot` is a multiple of 45. At 45, 135, 225, or 315, the piece is turned in the viewer, but the rules and the placer use the square around it (as wide as (w + d) / sqrt 2), and it faces the next quarter turn clockwise (45 faces as 90 would). That square blocks more floor than the piece does, so check a tight angled piece by eye. The placer tries only quarter turns. Optional fields:
 
 - `label` overrides the catalog label for this piece.
@@ -189,13 +191,21 @@ A toggle shows as a checkbox in the viewer. Without `layer`, it changes the layo
 
 ## Rules
 
-Every rule has a `kind`, and may have an `id`, a `severity` (`conflict`, `warning`, or `preference`), and a `reason` that replaces the generated text. An option fails when any rule finds a conflict. `needs-outlet` and `chairs` are warnings unless set otherwise. The placer counts warnings and preferences against a spot, preferences less.
+Every rule has a `kind`, and may have an `id`, a `severity` (`conflict`, `warning`, or `preference`), a `class`, and a `reason` that replaces the generated text. An option fails when any rule finds a conflict. `needs-outlet` and `chairs` are warnings unless set otherwise. The placer counts warnings and preferences against a spot, preferences less.
 
 Two rules are on unless the house turns them off with `"defaultRules": { "windows": false, "access": false }` or lists its own rule of that kind: `not-in-front-of-window` for every piece, and `access`.
 
 Most rules pick pieces with a **selector**: `{ "tags": [...], "notTags": [...], "ids": [...], "types": [...], "activities": [...] }`. Every listed part must hold, and `tags` and `activities` match when the piece has any of them. A missing `pieces` selector means every piece. A missing `except`, `ignore`, or `allowOverlap` means none.
 
 Results read `<piece label>: <reason>`, with the reason built from the house's own names and units.
+
+Each rule kind has a class, which says what breaking it means. A rule's own `class` overrides its kind's.
+
+- `physical`: something reality can't do. `inside-walls` (a piece through a wall or fixture, or across a step) and `no-overlap` (two solid pieces in one spot). A `no-overlap` result where one piece is open floor (a zone) is `fit` instead, and an `overheads` result for a piece taller than the cabinet it stands under is `physical`.
+- `fit`: the room doesn't work well, though it can stand that way. `door-swings-clear` (a real door can be partly blocked), `door-approach`, `not-in-front-of-window`, `access`, `bedroom-has-window`, `clearance`, `open-footprint`, `near-fixture`, `on-fixture`, `fixture-clear`, `needs-outlet`, `reachable`, `routes`, `overheads`, `counter-seats`, `walkway`, and `chairs`.
+- `preference`: the household's own rules. `faces`, `between`, `same-room`, `floor-only`, `room-allows`, `room-forbids`, `open-sides`, `in-room`, `one-per-room`, `distinct-screens`, `spread`, `exists`, `visible-from-door`, `same-across-options`, and `cluster`.
+
+In a plan, every class blocks the same way. The classes matter in an option with `"mode": "as-is"` (see [Options](#options)).
 
 ### Fitting
 
@@ -291,7 +301,7 @@ When the notes and the trace both came from the same photos and video, they shar
 
 ## Labels
 
-`labels` changes the viewer's wording: `footer` (a line under each plan), `sizes` (the sizes table's heading), `hint`, `legendChairs`, `chairOwned`, `legendFan`, `legendClearance`, `legendOpen`, `legendConflict`, `newOutlet`, `zone`, `grille`, `feedback`, `copied`, `copyByHand`, `notFilmed` (an unseen room's label), `unseen`, `level`, and `hiddenWall` (their legend entries).
+`labels` changes the viewer's wording: `footer` (a line under each plan), `sizes` (the sizes table's heading), `hint`, `legendChairs`, `chairOwned`, `legendFan`, `legendClearance`, `legendOpen`, `legendConflict`, `newOutlet`, `zone`, `grille`, `feedback`, `copied`, `copyByHand`, `notFilmed` (an unseen room's label), `unseen`, `level`, and `hiddenWall` (their legend entries), and for a record, `record` (the line under its title), `traceError`, and `finding`.
 
 ## Viewer state and exports
 

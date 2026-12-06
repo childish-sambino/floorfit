@@ -112,3 +112,20 @@ test('a piece that starts out breaking a rule has to land somewhere that doesn\'
     assert.equal(F.evaluate(model, 'A', { state: [{ id: p.id, type: p.type, floor: p.floor, cx: p.cx, cy: p.cy, rot: p.rot }] }).pass, true);
   }
 });
+
+test('on a record of the house, the placer still keeps a new piece out of every rule\'s way', () => {
+  const h = roomHouse([]);
+  h.options.A.mode = 'as-is';
+  // A window by the hidden corner, under a rule the placer's quick checks skip, so only the full check sees it.
+  h.floors.main.windows = [[144, 70, 144, 118]];
+  h.catalog.cabinet.tags.push('tall');
+  h.rules.push({ kind: 'not-in-front-of-window', pieces: { tags: ['tall'] } });
+  const model = F.load(h);
+  // Every spot it offers, not just the best few, which would avoid the window anyway as a lesser problem.
+  const res = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['hidden-from-door', 'far-from-door'], top: 400 });
+  assert.ok(res.results.length > 0);
+  for (const r of res.results) {
+    const p = r.pieces[0];
+    assert.equal(F.evaluate(model, 'A', { mode: 'plan', state: [{ id: p.id, type: p.type, floor: p.floor, cx: p.cx, cy: p.cy, rot: p.rot }] }).pass, true);
+  }
+});

@@ -175,7 +175,7 @@ function place(model, optionId, opts) {
   // Conflicts already in the option don't count against a spot. The pieces that move are out of it, so a
   // conflict of their own (a piece in front of a window) has to be fixed, not carried along.
   const baseList = base.filter(p => !movingSet.has(p.id));
-  const baseEval = F.evaluate(model, optionId, { toggles, pieces: baseList, floors });
+  const baseEval = F.evaluate(model, optionId, { toggles, pieces: baseList, floors, mode: 'plan' });
   const baseKeys = new Set(baseEval.results.filter(r => r.severity === 'conflict').map(conflictKey));
   const baseWarnings = new Set(baseEval.results.filter(r => r.severity !== 'conflict').map(conflictKey));
   const fixed = base.filter(p => !movingSet.has(p.id));
@@ -215,7 +215,7 @@ function place(model, optionId, opts) {
       for (const q of cands) {
         const placed = state.placed.concat(q);
         const list = fixed.concat(placed);
-        const ev = F.evaluate(model, optionId, { toggles, pieces: list, floors });
+        const ev = F.evaluate(model, optionId, { toggles, pieces: list, floors, mode: 'plan' });
         const placedIds = new Set(placed.map(x => x.id));
         const fresh = ev.results.filter(r => r.severity === 'conflict' && !baseKeys.has(conflictKey(r)) && (last || r.pieces.some(id => placedIds.has(id))));
         if (fresh.length) continue;

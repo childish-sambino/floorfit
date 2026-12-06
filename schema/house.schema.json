@@ -152,6 +152,7 @@
       "type": "object",
       "properties": {
         "title": { "type": "string" }, "tab": { "type": "string", "description": "The viewer's tab label (default \"Option <id>\")." },
+        "mode": { "enum": ["plan", "as-is"], "description": "plan (the default): every rule blocks. as-is: a record of the house as it stands, where physical conflicts are trace errors and every other result is a finding. Not inherited through extends." },
         "summary": { "type": "string" }, "works": { "type": "string" }, "doesnt": { "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
         "uses": { "type": "object", "additionalProperties": { "type": "string" } },
@@ -243,7 +244,7 @@
           "chairs", "same-across-options", "cluster", "reachable", "bedroom-has-window", "routes", "visible-from-door", "overheads",
           "counter-seats", "access"] },
         "id": { "type": "string" },
-        "severity": { "enum": ["conflict", "warning", "preference"] },
+        "severity": { "enum": ["conflict", "warning", "preference"] }, "class": { "enum": ["physical", "fit", "preference"], "description": "Overrides the rule kind's class." },
         "reason": { "type": "string" },
         "pieces": { "$ref": "#/$defs/selector" },
         "except": { "$ref": "#/$defs/selector" },

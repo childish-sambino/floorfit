@@ -101,3 +101,21 @@ test('build escapes house text that looks like markup', () => {
   assert.equal(html.match(/<\/script>/g).length, 3);
   assert.match(html, /Ends early \\u003c\/script>/);
 });
+
+test('check on a record lists findings, marks trace errors, and fails only on a trace error', () => {
+  const { house } = require('./helpers.js');
+  const dir = tmp(), file = path.join(dir, 'house.json');
+  const box = { id: 'b', type: 'box', floor: 'main', x: 3, y: 60, rot: 0 };
+  const write = placements => fs.writeFileSync(file, JSON.stringify(house({ rules: [{ kind: 'not-in-front-of-window' }, { kind: 'no-overlap' }], options: { R: { title: 'As found', mode: 'as-is', placements } } })));
+  write([box]);
+  let r = cli('check', file);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^PASS {2}As found$/m);
+  assert.match(r.stdout, /A record of the house as it stands/);
+  assert.match(r.stdout, /^ {4}Findings: where the house falls short of the rules\n {6}Box: in front of a window$/m);
+  assert.doesNotMatch(r.stdout, /conflict/);
+  write([box, { id: 'c', type: 'bookcase', floor: 'main', x: 10, y: 66, rot: 0 }]);
+  r = cli('check', file);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^ {4}trace error Box overlaps Bookcase \(physically impossible; the trace or a measurement is wrong\)$/m);
+});

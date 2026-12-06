@@ -20,6 +20,9 @@
     clearance: 'Clearance zone',
     open: 'Open footprint',
     conflict: 'Conflict: wall, piece, door swing, window, or blocked zone',
+    traceError: 'Trace error: something reality can\'t do, so the trace or a measurement is wrong',
+    finding: 'Finding: where the house falls short of the rules',
+    record: 'A record of the house as it stands. Red means a trace error; outlined pieces are findings, not things to fix.',
     sizes: 'Furniture sizes used',
     feedback: 'What works, what doesn\'t, what you\'d move...',
     copied: 'Copied to the clipboard. Paste it back to Claude.',
@@ -81,15 +84,17 @@
 
     // Per floor: conflicts and warnings per piece, walkways, and chairs.
     function floorStatus(ev, fk) {
-      const fl = ev.floors[fk], bad = new Set(), reasons = {}, amber = new Map();
+      const fl = ev.floors[fk], bad = new Set(), reasons = {}, amber = new Map(), found = new Map();
       for (const r of fl.results) {
-        if (r.severity === 'conflict') {
+        if (r.severity === 'finding') {
+          for (const [id, t] of Object.entries(r.reasons)) found.set(id, found.has(id) ? `${found.get(id)}, ${t}` : t);
+        } else if (r.severity === 'conflict') {
           for (const [id, t] of Object.entries(r.reasons)) { bad.add(id); (reasons[id] = reasons[id] || new Set()).add(t); }
         } else if (r.kind !== 'walkway' && r.kind !== 'chairs') {
           for (const [id, t] of Object.entries(r.reasons)) amber.set(id, t);
         }
       }
-      return { bad, reasons, amber, walkways: fl.walkways, chairs: fl.chairs };
+      return { bad, reasons, amber, found, walkways: fl.walkways, chairs: fl.chairs };
     }
 
     function el(tag, attrs, parent) {
@@ -220,7 +225,7 @@
         }
       }
       // Screens last, so their bars and labels sit on top of a stand or a seat in front of them.
-      for (const p of [...onFloor.filter(p => !p.spec.screen), ...onFloor.filter(p => p.spec.screen)]) drawPiece(svg, p, st.bad.has(p.id), st.reasons[p.id], interactive, st.amber.get(p.id));
+      for (const p of [...onFloor.filter(p => !p.spec.screen), ...onFloor.filter(p => p.spec.screen)]) drawPiece(svg, p, st.bad.has(p.id), st.reasons[p.id], interactive, st.amber.get(p.id), st.found.get(p.id));
 
       for (const room of floor.rooms) {
         if (!room.name) continue;
@@ -335,7 +340,7 @@
       return { base: `${sz(spec.w)} x ${sz(spec.d)}`, variants: parts };
     }
 
-    function drawPiece(svg, p, isBad, why, interactive, amberWhy) {
+    function drawPiece(svg, p, isBad, why, interactive, amberWhy, foundWhy) {
       const s = p.spec, r = F.rectOf(p);
       const g = el('g', { class: interactive ? 'piece' : '', 'data-id': p.id }, svg);
       const zone = s.zone;
@@ -347,6 +352,8 @@
         : angled ? { x: mx - s.w / 2, y: my - s.d / 2, width: s.w, height: s.d, rx: 1.5 * U, transform: `rotate(${p.rot} ${mx} ${my})` }
           : { x: r.x, y: r.y, width: r.w, height: r.h, rx: zone ? 0 : 1.5 * U }), fill, stroke: isBad ? '#d22' : zone ? '#c0392b' : s.screen ? '#111' : '#555',
         'stroke-width': (isBad ? 2 : s.screen ? (s.toBuy ? 1.5 : 3) : 1) * U, 'stroke-dasharray': zone ? `${5 * U} ${3 * U}` : s.toBuy ? `${3 * U} ${2 * U}` : '', 'fill-opacity': zone ? 1 : 0.92 }, g);
+      // A finding in a record: a neutral outline, since nothing about it needs fixing in the trace.
+      if (foundWhy && !isBad) el('rect', { x: r.x - 3 * U, y: r.y - 3 * U, width: r.w + 6 * U, height: r.h + 6 * U, rx: 2 * U, fill: 'none', stroke: '#5b7083', 'stroke-width': 1.5 * U, 'stroke-dasharray': `${1.5 * U} ${1.5 * U}`, class: 'finding' }, g);
       if (amberWhy && !isBad) el('rect', { x: r.x - 3 * U, y: r.y - 3 * U, width: r.w + 6 * U, height: r.h + 6 * U, rx: 2 * U, fill: 'none', stroke: '#e69500', 'stroke-width': 2 * U, 'stroke-dasharray': `${4 * U} ${2 * U}` }, g);
       if (s.folded) {
         const [fw, fh] = p.rot % 180 === 0 ? [s.folded.w, s.folded.d] : [s.folded.d, s.folded.w];
@@ -354,7 +361,7 @@
       }
       const st = sizeText(s);
       const base = `${p.label}: ${st.base}` + st.variants.map(v => ` (${v})`).join('') + (s.height ? `, ${sz(s.height)} tall` : '') + (s.est ? ' (est.)' : ' (measured)') + (s.note ? ` (${s.note})` : '');
-      el('title', {}, g).textContent = base + (why ? ' | ' + [...why].join(', ') : '') + (amberWhy ? ' | ' + amberWhy : '') + (interactive ? ' | drag to move, click to rotate' : '');
+      el('title', {}, g).textContent = base + (why ? ' | ' + [...why].join(', ') : '') + (amberWhy ? ' | ' + amberWhy : '') + (foundWhy ? ' | finding: ' + foundWhy : '') + (interactive ? ' | drag to move, click to rotate' : '');
       const vertical = r.h > r.w * 1.3;
       const longSide = vertical ? r.h : r.w, shortSide = vertical ? r.w : r.h;
       const label = p.label;
@@ -425,7 +432,7 @@
     // -------------------------------------------------------------------------
     function span(html) { const s = document.createElement('span'); s.innerHTML = html; return s; }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    function legend() {
+    function legend(mode) {
       const d = document.createElement('div'); d.className = 'legend';
       for (const [k, u] of Object.entries(model.uses)) {
         d.appendChild(span(`<i style="background:${u.hatch ? 'repeating-linear-gradient(45deg,#fff 0 3px,#ccc 3px 5px)' : u.color}"></i>${esc(u.label || k)}`));
@@ -453,7 +460,10 @@
       if (anyFloor(f => f.levels.length)) parts.push(`<i style="border:0;border-top:2px dashed #7a5c2e;height:0;margin-top:6px"></i>${esc(L.level)}`);
       if (Object.values(model.options).some(o => o.placements.some(p => p.hidesWall))) parts.push(`<i style="border:1px dashed #8a6d3b;background:repeating-linear-gradient(45deg,#fff 0 3px,#bbb 3px 4px)"></i>${esc(L.hiddenWall)}`);
       if (parts.length) d.appendChild(span(parts.join(' ')));
-      d.appendChild(span(`<i style="background:#f6c3c3;border-color:#d22"></i>${esc(L.legendConflict || L.conflict)}`));
+      if (mode === 'as-is') {
+        d.appendChild(span(`<i style="background:#f6c3c3;border-color:#d22"></i>${esc(L.traceError)}`));
+        d.appendChild(span(`<i style="border:1.5px dotted #5b7083;background:#fff"></i>${esc(L.finding)}`));
+      } else d.appendChild(span(`<i style="background:#f6c3c3;border-color:#d22"></i>${esc(L.legendConflict || L.conflict)}`));
       return d;
     }
 
@@ -495,10 +505,11 @@
       for (const t of model.toggles) document.getElementById('toggle-' + t.id).checked = on(t.id);
       const main = document.getElementById('main');
       main.innerHTML = '';
-      main.appendChild(legend());
+      main.appendChild(legend(current === 'compare' ? null : model.options[current].mode));
       if (current === 'compare') return renderCompare(main);
       const opt = model.options[current];
       const h = document.createElement('h2'); h.style.margin = '4px 0 2px'; h.style.fontSize = '17px'; h.textContent = opt.title || current; main.appendChild(h);
+      if (opt.mode === 'as-is') { const rec = document.createElement('p'); rec.className = 'record'; rec.style.margin = '0 0 6px'; rec.style.fontStyle = 'italic'; rec.textContent = L.record; main.appendChild(rec); }
       if (opt.summary) { const sum = document.createElement('p'); sum.style.margin = '0 0 10px'; sum.style.maxWidth = '1500px'; sum.textContent = opt.summary; main.appendChild(sum); }
       const floors = document.createElement('div'); floors.className = 'floors';
       for (const fk of model.floorOrder) {
@@ -523,8 +534,10 @@
       // Conflicts with no piece to mark (a bedroom with no window, a path with nothing to blame).
       const loose = ev.results.filter(r => r.severity === 'conflict' && !r.pieces.length).map(r => r.message);
       if (loose.length) { const d = document.createElement('div'); d.className = 'warn bad'; d.textContent = loose.join(' '); notes.appendChild(d); }
-      const other = ev.results.filter(r => r.severity !== 'conflict' && !['needs-outlet', 'walkway', 'chairs'].includes(r.kind)).map(r => r.message);
+      const other = ev.results.filter(r => r.severity !== 'conflict' && r.severity !== 'finding' && !['needs-outlet', 'walkway', 'chairs'].includes(r.kind)).map(r => r.message);
       if (other.length) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = other.join(' '); notes.appendChild(d); }
+      const findings = ev.results.filter(r => r.severity === 'finding').map(r => r.message);
+      if (findings.length) { const d = document.createElement('div'); d.className = 'finding'; d.textContent = `${L.finding}: ${findings.join(' ')}`; notes.appendChild(d); }
       const fb = document.createElement('div'); fb.className = 'feedback';
       fb.innerHTML = `<h4>Your feedback on option ${esc(current)}</h4>`;
       const ta = document.createElement('textarea');

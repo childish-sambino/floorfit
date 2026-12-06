@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const F = require('../engine.js');
-const { run, reasonsOf, floor } = require('./helpers.js');
+const { run, reasonsOf, floor, house } = require('./helpers.js');
 
 const kinds = (spec, kind, opts = {}) => reasonsOf(run(spec, { kind, ...opts }).results);
 const TV_NORTH = ['tv', 'tv', 100, 3, 0]; // on the living room's north wall, facing south; center (120, 4.5)
@@ -589,4 +589,63 @@ test('routes reach the front of a piece with an access zone', () => {
 test('every rule kind has a test above', () => {
   const src = require('fs').readFileSync(__filename, 'utf8');
   for (const kind of Object.keys(F.RULES)) assert.ok(src.includes(`kind: '${kind}'`), `no test uses rule kind ${kind}`);
+});
+
+test('every rule kind has a class, and only walls and solid overlaps are physical', () => {
+  assert.deepEqual(Object.keys(F.RULE_CLASS).sort(), Object.keys(F.RULES).sort());
+  assert.deepEqual(Object.keys(F.RULE_CLASS).filter(k => F.RULE_CLASS[k] === 'physical').sort(), ['inside-walls', 'no-overlap']);
+});
+
+test('a record of the house as it stands turns rule breaks into findings, and only the impossible into trace errors', () => {
+  // A box in front of the west window and in the bedroom, where the household's rule says it doesn't go.
+  const rules = [{ kind: 'not-in-front-of-window' }, { kind: 'room-forbids', pieces: { types: ['box'] }, rooms: ['living'] }, { kind: 'no-overlap' }];
+  const record = placements => F.evaluate(F.load(house({ rules, options: { R: { title: 'As found', mode: 'as-is', placements } } })), 'R');
+  const box = { id: 'b', type: 'box', floor: 'main', x: 3, y: 60, rot: 0 };
+  // A wall nobody saw stays a note, neither a finding nor a trace error.
+  assert.deepEqual(record([{ ...box, y: 3, x: 300, hidesWall: true }]).results.map(r => r.severity), ['note']);
+  const shortfall = record([box]);
+  assert.equal(shortfall.pass, true);
+  assert.deepEqual(shortfall.results.map(r => [r.severity, r.class, r.was, r.message]), [
+    ['finding', 'fit', 'conflict', 'Box: in front of a window'],
+    ['finding', 'preference', 'conflict', "Box: doesn't belong in the living room"],
+  ]);
+  // Two solid pieces in one spot can't happen, so the trace or a measurement is wrong.
+  const overlap = record([box, { id: 'c', type: 'bookcase', floor: 'main', x: 10, y: 66, rot: 0 }]);
+  assert.equal(overlap.pass, false);
+  const err = overlap.results.find(r => r.kind === 'no-overlap');
+  assert.equal(err.severity, 'conflict');
+  assert.equal(err.traceError, true);
+  assert.equal(err.message, 'Box overlaps Bookcase (physically impossible; the trace or a measurement is wrong)');
+  // A box on a workout mat is a fit problem, not an impossible one.
+  const onMat = record([box, { id: 'm', type: 'mat', floor: 'main', x: 10, y: 66, rot: 0 }]);
+  assert.equal(onMat.pass, true);
+  assert.equal(onMat.results.find(r => r.kind === 'no-overlap').severity, 'finding');
+  // The same layout as a plan fails as it always has.
+  const plan = F.evaluate(F.load(house({ rules, placements: [['b', 'box', 3, 60]] })), 'A');
+  assert.equal(plan.pass, false);
+  assert.deepEqual(plan.results.map(r => [r.severity, r.message]), [['conflict', 'Box: in front of a window'], ['conflict', "Box: doesn't belong in the living room"]]);
+});
+
+test('a piece taller than the cabinet it stands under is impossible; too little head room is a finding', () => {
+  const f = floor();
+  f.overheads = [{ a: [0, 100], b: [0, 160], depth: 12, bottom: 54, label: 'wall cabinet' }];
+  const rules = [{ kind: 'overheads' }];
+  const record = (h, extra = {}) => F.evaluate(F.load(house({ rules, floors: { main: f }, options: { R: { title: 'As found', mode: 'as-is', placements: [{ id: 'b', type: 'box', floor: 'main', x: 3, y: 110, rot: 0, height: h, ...extra }] } } })), 'R');
+  const tall = record(60);
+  assert.deepEqual(tall.results.map(r => [r.severity, !!r.traceError]), [['conflict', true]]);
+  assert.equal(record(30).pass, true);
+  assert.deepEqual(record(null).results.map(r => r.severity), ['finding']);
+});
+
+test('an option\'s mode is plan or as-is, and a plan that extends a record is still a plan', () => {
+  const opts = { R: { title: 'R', mode: 'as-is', placements: [{ id: 'b', type: 'box', floor: 'main', x: 3, y: 60, rot: 0 }] }, P: { title: 'P', extends: 'R' } };
+  const m = F.load(house({ rules: [{ kind: 'not-in-front-of-window' }], options: opts }));
+  assert.equal(m.options.P.mode, 'plan');
+  assert.equal(F.evaluate(m, 'R').pass, true);
+  assert.equal(F.evaluate(m, 'P').pass, false);
+  assert.throws(() => F.load(house({ options: { R: { title: 'R', mode: 'record', placements: [] } } })), /option R: unknown mode "record"/);
+  assert.throws(() => F.load(house({ rules: [{ kind: 'no-overlap', class: 'solid' }] })), /unknown class "solid"/);
+  // A rule's own class wins over its kind's.
+  const soft = F.load(house({ rules: [{ kind: 'no-overlap', class: 'fit' }], options: { R: { title: 'R', mode: 'as-is', placements: [['b', 'box', 3, 60], ['c', 'box', 10, 66]].map(([id, type, x, y]) => ({ id, type, floor: 'main', x, y, rot: 0 })) } } }));
+  assert.equal(F.evaluate(soft, 'R').pass, true);
 });

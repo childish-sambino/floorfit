@@ -41,7 +41,7 @@ floorfit place examples/sample-house/house.json --option A --piece bookcase --ro
 floorfit check <house.json> [--option ID ...] [--moves export.json] [--toggle ID ...] [--json]
 ```
 
-For each option and floor: PASS or FAIL, each conflict and warning, how far the nearest outlet is for pieces that need one, and how much room each clearance zone and bed side has. A `note` line marks something nobody could see, like the wall behind a piece marked `hidesWall`. `--moves` applies a file from the viewer's Export feedback button first. `--toggle` turns on a layout toggle, like a table leaf. Exits 1 if any checked option has a conflict.
+For each option and floor: PASS or FAIL, each conflict and warning, how far the nearest outlet is for pieces that need one, and how much room each clearance zone and bed side has. A `note` line marks something nobody could see, like the wall behind a piece marked `hidesWall`. `--moves` applies a file from the viewer's Export feedback button first. `--toggle` turns on a layout toggle, like a table leaf. Exits 1 if any checked option has a conflict. An option with `"mode": "as-is"` is a record of the house as it stands: it fails only on a trace error (something physically impossible, like two pieces in one spot), and lists everything else under "Findings: where the house falls short of the rules".
 
 ### place
 
