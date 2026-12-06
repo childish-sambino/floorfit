@@ -4,6 +4,9 @@
 const F = require('./engine.js');
 
 const PREFERENCES = ['far-from-door', 'hidden-from-door', 'near-outlet', 'against-wall'];
+// The house's own warning and preference rules always count, ahead of the --prefer flags: a preference
+// costs half a warning, and the term is worth more than every flag together.
+const RULE_WEIGHT = 2, PREFERENCE_COST = 0.5;
 
 function conflictKey(r) { return `${r.rule}|${r.pieces.join(',')}|${r.message}`; }
 
@@ -69,46 +72,6 @@ function quickOk(model, floor, p, others, rules) {
   return true;
 }
 
-// How much of a footprint can be seen from outside a room's doorway, as someone in the next room or hall
-// sees it with the door open. Sight lines run from points across the opening, 12, 30, and 48 in out from
-// the doorway, to sample points on the footprint, and walls and the open door leaves block them. The
-// fraction is the share of sample points any of those eyes can see. An outside door (nothing but outdoors
-// beyond it) looks from just inside the threshold instead.
-function doorEyes(floor, room, door) {
-  const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2], horiz = Math.abs(door.b[1] - door.a[1]) < 0.01;
-  let n = horiz ? [0, 1] : [1, 0];
-  if (!F.pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6)) n = [-n[0], -n[1]];
-  const along = t => [door.a[0] + (door.b[0] - door.a[0]) * t, door.a[1] + (door.b[1] - door.a[1]) * t];
-  const at = (t, depth) => { const p = along(t); return [p[0] + n[0] * depth, p[1] + n[1] * depth]; };
-  let eyes = [];
-  for (const depth of [-12, -30, -48]) for (const t of [0.1, 0.5, 0.9]) eyes.push(at(t, depth));
-  eyes = eyes.filter(e => F.roomAt(floor, e[0], e[1]) && !floor.wallRects.some(w => F.overlap({ x: e[0], y: e[1], w: 0.01, h: 0.01 }, w, 0)));
-  if (!eyes.length) eyes = [0.1, 0.5, 0.9].map(t => at(t, 6));
-  return { eyes, n };
-}
-function doorLeaves(door, n) {
-  if (door.kind === 'overhead' || door.kind === 'opening') return [];
-  const len = Math.hypot(door.b[0] - door.a[0], door.b[1] - door.a[1]);
-  const hinges = door.kind === 'double' ? [[door.a, len / 2], [door.b, len / 2]] : [[door.a, len]];
-  // Open, a leaf stands square to the wall at its hinge, on the side it swings to.
-  const horiz = Math.abs(door.b[1] - door.a[1]) < 0.01, s = door.swing > 0 ? 1 : -1;
-  const dir = horiz ? [0, s] : [s, 0];
-  return hinges.map(([h, l]) => {
-    const e = [h[0] + dir[0] * l, h[1] + dir[1] * l];
-    return { x: Math.min(h[0], e[0]) - (horiz ? 1 : 0), y: Math.min(h[1], e[1]) - (horiz ? 0 : 1), w: Math.abs(e[0] - h[0]) + (horiz ? 2 : 0), h: Math.abs(e[1] - h[1]) + (horiz ? 0 : 2) };
-  });
-}
-function visibleFraction(floor, room, door, r) {
-  const { eyes, n } = doorEyes(floor, room, door);
-  const blockers = floor.wallRects.map(w => ({ x: w.x + 0.05, y: w.y + 0.05, w: w.w - 0.1, h: w.h - 0.1 })).concat(doorLeaves(door, n));
-  const nx = Math.max(3, Math.ceil(r.w / 6)), ny = Math.max(3, Math.ceil(r.h / 6));
-  let seen = 0;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-    const pt = [r.x + (i + 0.5) * r.w / nx, r.y + (j + 0.5) * r.h / ny];
-    if (eyes.some(e => !blockers.some(w => F.segmentHitsRect(e, pt, w)))) seen++;
-  }
-  return seen / (nx * ny);
-}
 
 function outletKinds(model) {
   const rule = model.rules.find(r => r.kind === 'needs-outlet' && r.outlets && r.outlets.kinds);
@@ -128,7 +91,7 @@ function prefValues(model, floor, room, door, p, prefer) {
     if (pref === 'far-from-door') {
       out[pref] = door ? Math.min(1, Math.hypot(c[0] - (door.a[0] + door.b[0]) / 2, c[1] - (door.a[1] + door.b[1]) / 2) / diag) : 0;
     } else if (pref === 'hidden-from-door') {
-      out[pref] = door ? 1 - visibleFraction(floor, room, door, r) : 0;
+      out[pref] = door ? 1 - F.visibleFraction(floor, room, door, r) : 0;
     } else if (pref === 'near-outlet') {
       const o = F.nearestOutlet(model, p, outletKinds(model));
       out[pref] = o ? 1 - Math.min(o.distance, 144) / 144 : 0;
@@ -209,10 +172,12 @@ function place(model, optionId, opts) {
   });
   const floors = [...new Set(plan.map(s => s.floor))];
 
-  // Conflicts already in the option don't count against a spot; the pieces being placed are out of it.
-  const baseList = base.filter(p => !isNew.has(p.id));
+  // Conflicts already in the option don't count against a spot. The pieces that move are out of it, so a
+  // conflict of their own (a piece in front of a window) has to be fixed, not carried along.
+  const baseList = base.filter(p => !movingSet.has(p.id));
   const baseEval = F.evaluate(model, optionId, { toggles, pieces: baseList, floors });
   const baseKeys = new Set(baseEval.results.filter(r => r.severity === 'conflict').map(conflictKey));
+  const baseWarnings = new Set(baseEval.results.filter(r => r.severity !== 'conflict').map(conflictKey));
   const fixed = base.filter(p => !movingSet.has(p.id));
 
   const diagOf = room => { const b = F.boundsOf(room.poly); return Math.hypot(b.x1 - b.x0, b.y1 - b.y0); };
@@ -256,8 +221,12 @@ function place(model, optionId, opts) {
         if (fresh.length) continue;
         let score = state.score;
         const detail = { ...state.detail };
+        const soft = ev.results.filter(r => r.severity !== 'conflict' && r.pieces.includes(q.id) && !baseWarnings.has(conflictKey(r)));
+        const cost = soft.reduce((n, r) => n + (r.severity === 'preference' ? PREFERENCE_COST : 1), 0);
+        score += RULE_WEIGHT / (1 + cost);
         if (s.scored) {
           const v = prefValues(model, floor, s.room, s.door, q, prefer);
+          if (soft.length) v.rules = soft.map(r => r.message);
           detail[s.id] = v;
           prefer.forEach((pref, i) => { score += weightOf(i) * v[pref]; });
         } else {
@@ -317,4 +286,4 @@ function distinct(states, n, only) {
   return out;
 }
 
-module.exports = { place, describe, visibleFraction, PREFERENCES };
+module.exports = { place, describe, visibleFraction: F.visibleFraction, PREFERENCES };

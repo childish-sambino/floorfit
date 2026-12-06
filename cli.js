@@ -8,6 +8,7 @@ const F = require('./engine.js');
 const { place, PREFERENCES } = require('./place.js');
 const { buildHtml } = require('./build.js');
 const { formatJson } = require('./format.js');
+const { audit, formatAudit } = require('./audit.js');
 
 const HELP = `floorfit: lay furniture out on a floor plan and check it against rules.
 
@@ -16,15 +17,17 @@ Usage:
   floorfit place <house.json> --option ID --piece ID [--piece ID ...] [--room ROOM] [--free ID,ID]
                  [--prefer ${PREFERENCES.join('|')} ...] [--top N] [--step N] [--toggle ID ...] [--save NEW_ID] [--json]
   floorfit build <house.json> [-o out.html]
-  floorfit shot  <house.json> --option ID|compare -o out.png [--width 1600] [--height 1500]
+  floorfit shot  <house.json> --option ID|compare -o out.png [--toggle ID ...] [--width 1600] [--height 1500]
+  floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--json]
 
-check exits 1 when any checked option has a conflict.`;
+check exits 1 when any checked option has a conflict. audit exits 1 when a noted fixture is missing,
+off by more than the tolerance, or in a room the house file doesn't have.`;
 
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const args = { _: [], option: [], piece: [], free: [], prefer: [], toggle: [] };
-  const multi = new Set(['option', 'piece', 'free', 'prefer', 'toggle']);
+  const args = { _: [], option: [], piece: [], free: [], prefer: [], toggle: [], fixtures: [] };
+  const multi = new Set(['option', 'piece', 'free', 'prefer', 'toggle', 'fixtures']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-o') { args.out = argv[++i]; continue; }
@@ -37,8 +40,8 @@ function parseArgs(argv) {
     i++;
     if (multi.has(key)) {
       args[key].push(...value.split(',').map(s => s.trim()).filter(Boolean));
-      // --prefer takes several words in a row.
-      while (key === 'prefer' && argv[i + 1] && !argv[i + 1].startsWith('-')) args.prefer.push(argv[++i]);
+      // --prefer and --fixtures take several values in a row.
+      while ((key === 'prefer' || key === 'fixtures') && argv[i + 1] && !argv[i + 1].startsWith('-')) args[key].push(argv[++i]);
     } else args[key] = value;
   }
   return args;
@@ -162,7 +165,8 @@ function formatCheck(model, report) {
       if (!results.length && !outlets.length && !clear.length) continue;
       out.push(`  ${model.floors[fk].title}`);
       for (const r of results.filter(x => x.severity === 'conflict')) out.push(`    conflict  ${r.message}`);
-      for (const r of results.filter(x => x.severity !== 'conflict')) out.push(`    warning   ${r.message}`);
+      for (const r of results.filter(x => x.severity === 'warning')) out.push(`    warning   ${r.message}`);
+      for (const r of results.filter(x => x.severity === 'preference')) out.push(`    prefer    ${r.message}`);
       for (const l of outlets) out.push(`    outlet    ${l.label}: ${l.distance == null ? 'no outlet on its side of the wall' : `nearest is ${F.fmtDist(l.distance, model.units)} away (${l.outlet})`}`);
       for (const l of clear) out.push(`    clearance ${l.label}: ${l.text}`);
     }
@@ -243,6 +247,8 @@ function shotCmd(args) {
   const key = args.option[0];
   if (key !== 'compare' && !model.options[key]) throw new UsageError(`no option "${key}"`);
   if (!args.out) throw new UsageError('shot needs -o out.png');
+  const on = Object.keys(toggleArgs(model, args.toggle));
+  const query = on.length ? '?' + on.map(encodeURIComponent).join('&') : '';
   const chrome = findChrome();
   if (!chrome) { process.stdout.write('Google Chrome isn\'t installed (or set FLOORFIT_CHROME), so no screenshot was taken.\n'); return 0; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorfit-shot-'));
@@ -251,13 +257,30 @@ function shotCmd(args) {
     fs.writeFileSync(html, buildHtml(house, { baseDir: path.dirname(path.resolve(file)) }));
     const out = path.resolve(args.out);
     const r = spawnSync(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${path.join(dir, 'profile')}`,
-      `--window-size=${args.width || 1600},${args.height || 1500}`, '--virtual-time-budget=3000', `--screenshot=${out}`, `file://${html}#${encodeURIComponent(key)}`], { encoding: 'utf8' });
+      `--window-size=${args.width || 1600},${args.height || 1500}`, '--virtual-time-budget=3000', `--screenshot=${out}`, `file://${html}${query}#${encodeURIComponent(key)}`], { encoding: 'utf8' });
     if (r.status !== 0 || !fs.existsSync(out)) throw new Error(`Chrome failed: ${(r.stderr || '').trim().split('\n').slice(-3).join(' ')}`);
     process.stdout.write(`Wrote ${args.out}\n`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   return 0;
+}
+
+function auditCmd(args) {
+  const file = args._[1];
+  const model = F.load(readHouse(file));
+  if (!args.fixtures.length) throw new UsageError('audit needs --fixtures with at least one notes file');
+  const entries = [];
+  for (const f of args.fixtures) {
+    const data = readHouse(f);
+    const list = Array.isArray(data) ? data : data.fixtures;
+    if (!Array.isArray(list)) throw new UsageError(`${f} should be a list of fixtures, or { "fixtures": [...] }`);
+    entries.push(...list);
+  }
+  const results = audit(model, entries, { tolerance: args.tolerance != null ? Number(args.tolerance) : undefined });
+  if (args.json) process.stdout.write(JSON.stringify({ house: model.id, results }, null, 2) + '\n');
+  else process.stdout.write(`Audit of ${entries.length} noted fixtures against ${path.basename(file)}\n` + formatAudit(results));
+  return results.some(r => ['off', 'missing', 'unknown-room'].includes(r.status)) ? 1 : 0;
 }
 
 function main(argv) {
@@ -270,6 +293,7 @@ function main(argv) {
     if (cmd === 'place') return placeCmd(args);
     if (cmd === 'build') return buildCmd(args);
     if (cmd === 'shot') return shotCmd(args);
+    if (cmd === 'audit') return auditCmd(args);
     throw new UsageError(`unknown command "${cmd}"`);
   } catch (e) {
     process.stderr.write(`floorfit: ${e.message}\n`);

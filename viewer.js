@@ -11,6 +11,7 @@
     chairsNeeded: 'Seat needing a chair',
     chairNeeded: 'Seat you would need another chair for',
     grille: 'Low return grille',
+    overhead: 'Wall cabinet, shelf, or hood overhead',
     newOutlet: 'New outlet needed',
     fan: 'Ceiling fan',
     clearance: 'Clearance zone',
@@ -173,6 +174,7 @@
         }
       }
       for (const c of st.chairs) {
+        if (c.spare) continue;
         const r = el('rect', { x: c.x + U, y: c.y + U, width: c.w - 2 * U, height: c.h - 2 * U, rx: 2 * U, fill: c.bad ? '#f6c3c3' : c.owned ? '#cbbfae' : 'none',
           stroke: c.bad ? '#d22' : '#8a7a63', 'stroke-width': 0.8 * U, 'stroke-dasharray': c.owned ? '' : `${2 * U} ${2 * U}`, 'pointer-events': 'none' }, svg);
         el('title', {}, r).textContent = c.owned ? (L.chairOwned || `Chair ${sz(c.w)} x ${sz(c.h)} (one you own)`) : L.chairNeeded;
@@ -206,6 +208,12 @@
         if (note) add(note, fs - U, 700, '#7a3b00');
       }
 
+      // Overheads: a hatched strip along the wall, with the bottom height on hover.
+      for (const o of floor.overheads) {
+        const r = o.rect, g = el('g', {}, svg), low = o.bottom < model.headClear;
+        el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, fill: `url(#${hatch.id})`, stroke: low ? '#b5651d' : '#999', 'stroke-width': 0.8 * U, 'stroke-dasharray': `${3 * U} ${2 * U}` }, g);
+        el('title', {}, g).textContent = `${o.label || L.overhead}: bottom at ${F.fmtLen(o.bottom, model.units)}, ${F.fmtLen(o.depth, model.units)} deep${low ? ' (below head room)' : ''}`;
+      }
       for (const gr of floor.grilles) {
         const off = 2 * U, g = el('g', {}, svg);
         el('line', { x1: gr.a[0] + gr.normal[0] * off, y1: gr.a[1] + gr.normal[1] * off, x2: gr.b[0] + gr.normal[0] * off, y2: gr.b[1] + gr.normal[1] * off, stroke: '#6f6f6f', 'stroke-width': 4 * U }, g);
@@ -237,6 +245,15 @@
       }
       if (d.kind === 'opening') return;
       const horiz = Math.abs(by - ay) < 0.01;
+      if (d.kind === 'slider' || d.kind === 'pocket') {
+        // A slider: two overlapping panels in the opening. A pocket door: one panel, dashed, half into the wall.
+        const o = horiz ? [0, 1.5 * U] : [1.5 * U, 0], mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (d.kind === 'slider') {
+          el('line', { x1: ax - o[0], y1: ay - o[1], x2: mx + (bx - ax) * 0.1 - o[0], y2: my + (by - ay) * 0.1 - o[1], stroke: '#888', 'stroke-width': 1.5 * U }, svg);
+          el('line', { x1: mx - (bx - ax) * 0.1 + o[0], y1: my - (by - ay) * 0.1 + o[1], x2: bx + o[0], y2: by + o[1], stroke: '#888', 'stroke-width': 1.5 * U }, svg);
+        } else el('line', { x1: ax - (bx - ax) * 0.5, y1: ay - (by - ay) * 0.5, x2: bx, y2: by, stroke: '#888', 'stroke-width': 1.5 * U, 'stroke-dasharray': `${4 * U} ${2 * U}` }, svg);
+        return;
+      }
       const n = horiz ? [0, d.swing] : [d.swing, 0];
       const leaves = d.kind === 'double' ? [[[ax, ay], [(ax + bx) / 2, (ay + by) / 2]], [[bx, by], [(ax + bx) / 2, (ay + by) / 2]]] : [[[ax, ay], [bx, by]]];
       for (const [h, o] of leaves) {
@@ -278,7 +295,7 @@
       const g = el('g', { class: interactive ? 'piece' : '', 'data-id': p.id }, svg);
       const zone = s.zone;
       const fill = isBad ? '#f6c3c3' : zone ? 'rgba(255,255,255,0.35)' : s.toBuy ? '#fff' : s.screen ? '#111' : s.fill || '#fffdf7';
-      el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: zone ? 0 : 1.5 * U, fill, stroke: isBad ? '#d22' : zone ? '#c0392b' : s.screen ? '#111' : '#555',
+      el(s.round ? 'ellipse' : 'rect', { ...(s.round ? { cx: r.x + r.w / 2, cy: r.y + r.h / 2, rx: r.w / 2, ry: r.h / 2 } : { x: r.x, y: r.y, width: r.w, height: r.h, rx: zone ? 0 : 1.5 * U }), fill, stroke: isBad ? '#d22' : zone ? '#c0392b' : s.screen ? '#111' : '#555',
         'stroke-width': (isBad ? 2 : s.screen ? (s.toBuy ? 1.5 : 3) : 1) * U, 'stroke-dasharray': zone ? `${5 * U} ${3 * U}` : s.toBuy ? `${3 * U} ${2 * U}` : '', 'fill-opacity': zone ? 1 : 0.92 }, g);
       if (amberWhy && !isBad) el('rect', { x: r.x - 3 * U, y: r.y - 3 * U, width: r.w + 6 * U, height: r.h + 6 * U, rx: 2 * U, fill: 'none', stroke: '#e69500', 'stroke-width': 2 * U, 'stroke-dasharray': `${4 * U} ${2 * U}` }, g);
       if (s.folded) {
@@ -374,6 +391,7 @@
         const style = shape === 'circle' ? 'border-radius:50%' : shape === 'diamond' ? 'transform:rotate(45deg) scale(.8)' : shape === 'ring' ? 'border-radius:50%' : '';
         parts.push(`<i style="background:${k.fill || '#ffb300'};border-color:${k.stroke || '#7a5200'};${style}"></i>${esc(k.legend)}`);
       }
+      if (model.floorOrder.some(fk => model.floors[fk].overheads.length)) parts.push(`<i style="background:repeating-linear-gradient(45deg,#fff 0 3px,#bbb 3px 5px);border:1px dashed #b5651d"></i>${esc(L.overhead)}`);
       if (model.floorOrder.some(fk => model.floors[fk].grilles.length)) parts.push(`<i style="background:#6f6f6f;border-color:#6f6f6f;height:4px"></i>${esc(L.grille)}`);
       if (model.rules.some(r => r.kind === 'needs-outlet')) parts.push(`<i style="border:2px dashed #e69500;background:#fff"></i>${esc(L.newOutlet)}`);
       if (model.floorOrder.some(fk => model.floors[fk].fans.length)) parts.push(`<i style="border:1px dashed #9aa7b8;border-radius:50%;background:#fff"></i>${esc(L.legendFan || L.fan)}`);
@@ -409,7 +427,7 @@
       tabs.innerHTML = '';
       for (const k of [...optionKeys, 'compare']) {
         const b = document.createElement('button');
-        b.textContent = k === 'compare' ? 'Compare all' : `Option ${k}`;
+        b.textContent = k === 'compare' ? 'Compare all' : (model.options[k].tab || `Option ${k}`);
         if (k === current) b.className = 'on';
         b.onclick = () => { current = k; store.current = k; saveStore(); render(); };
         tabs.appendChild(b);
@@ -447,7 +465,10 @@
       const ev = evaluation(current);
       const outlets = ev.results.filter(r => r.kind === 'needs-outlet').map(r => r.detail);
       if (outlets.length) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = `${L.newOutlet}: ${outlets.join('; ')}.`; notes.appendChild(d); }
-      const other = ev.results.filter(r => r.severity === 'warning' && !['needs-outlet', 'walkway', 'chairs'].includes(r.kind)).map(r => r.message);
+      // Conflicts with no piece to mark (a bedroom with no window, a path with nothing to blame).
+      const loose = ev.results.filter(r => r.severity === 'conflict' && !r.pieces.length).map(r => r.message);
+      if (loose.length) { const d = document.createElement('div'); d.className = 'warn bad'; d.textContent = loose.join(' '); notes.appendChild(d); }
+      const other = ev.results.filter(r => r.severity !== 'conflict' && !['needs-outlet', 'walkway', 'chairs'].includes(r.kind)).map(r => r.message);
       if (other.length) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = other.join(' '); notes.appendChild(d); }
       const fb = document.createElement('div'); fb.className = 'feedback';
       fb.innerHTML = `<h4>Your feedback on option ${esc(current)}</h4>`;

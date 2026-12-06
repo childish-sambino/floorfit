@@ -19,6 +19,18 @@ test('door-swings-clear flags a piece in a door swing', () => {
   const rules = [{ kind: 'door-swings-clear' }];
   assert.deepEqual(kinds({ rules, placements: [['b', 'box', 50, 50]] }, 'door-swings-clear'), []);
   assert.deepEqual(kinds({ rules, placements: [['b', 'box', 105, 150]] }, 'door-swings-clear'), ['b: blocks a door swing']);
+  // Where the leaf rests open along the wall beside its hinge, only something doorstop-low may stand.
+  assert.deepEqual(kinds({ rules, placements: [['b', 'box', 243, 30]] }, 'door-swings-clear'), ['b: stands where a door rests open against the wall']);
+  assert.deepEqual(kinds({ rules, placements: [['b', 'box', 243, 30, 0, { height: 3 }]] }, 'door-swings-clear'), []);
+  assert.deepEqual(kinds({ rules: [{ kind: 'door-swings-clear', rests: false }], placements: [['b', 'box', 243, 30]] }, 'door-swings-clear'), []);
+  // A wall that turns the corner before the leaf's full width stops it, so the next room isn't kept clear.
+  const f = floor();
+  f.rooms[1].poly = [[240, 40], [360, 40], [360, 180], [240, 180]];
+  f.rooms.push({ id: 'closet', name: 'Closet', use: 'bedroom', poly: [[240, 0], [360, 0], [360, 40], [240, 40]] });
+  const tiny = { tiny: { label: 'Tiny', w: 6, d: 6 } };
+  const at = y => kinds({ rules, catalog: tiny, floors: { main: f }, placements: [['t', 'tiny', 243, y]] }, 'door-swings-clear');
+  assert.deepEqual(at(30), []);
+  assert.deepEqual(at(45), ['t: stands where a door rests open against the wall']);
 });
 
 test('door-approach flags furniture in front of a doorway but not open floor zones', () => {
@@ -31,6 +43,9 @@ test('not-in-front-of-window flags tagged pieces near the glass', () => {
   const rules = [{ kind: 'not-in-front-of-window', pieces: { tags: ['bookcase'] } }];
   assert.deepEqual(kinds({ rules, placements: [['k', 'bookcase', 3.5, 130, 90]] }, 'not-in-front-of-window'), []);
   assert.deepEqual(kinds({ rules, placements: [['k', 'bookcase', 3.5, 50, 90]] }, 'not-in-front-of-window'), ['k: in front of a window']);
+  // With no selector every piece counts, except open floor zones.
+  const all = [{ kind: 'not-in-front-of-window' }];
+  assert.deepEqual(kinds({ rules: all, placements: [['b', 'box', 3, 60], ['m', 'mat', 3, 50, 90]] }, 'not-in-front-of-window'), ['b: in front of a window']);
 });
 
 test('no-overlap flags both pieces and lets a share group overlap', () => {
@@ -219,6 +234,19 @@ test('walkway keeps a band clear around a piece', () => {
   assert.deepEqual(kinds({ rules: [rule], placements: [['t', 'table', 90, 70], ['b', 'box', 160, 70]] }, 'walkway'), ['t: 36" walkway crosses furniture']);
 });
 
+test('reachable wants a walking path between points and blames the pieces that close it', () => {
+  const catalog = { counter: { label: 'Counter', w: 200, d: 20, tags: ['solid'] } };
+  const rule = { kind: 'reachable', from: { at: [118, 175], name: 'the front door' }, to: [{ at: [230, 78], name: 'the bedroom door' }] };
+  const counter = ['c', 'counter', 40, 100];
+  assert.deepEqual(kinds({ rules: [rule], catalog, placements: [counter] }, 'reachable'), []);
+  assert.deepEqual(kinds({ rules: [rule], catalog, placements: [counter, ['b', 'box', 0, 98], ['x', 'box', 150, 20]] }, 'reachable'),
+    ['c: blocks the 28" path from the front door to the bedroom door', 'b: blocks the 28" path from the front door to the bedroom door']);
+  assert.deepEqual(kinds({ rules: [{ ...rule, width: 44 }], catalog, placements: [counter] }, 'reachable'),
+    ['c: blocks the 44" path from the front door to the bedroom door']);
+  // Zones are walked over.
+  assert.deepEqual(kinds({ rules: [rule], catalog, placements: [counter, ['m', 'mat', 0, 80, 90]] }, 'reachable'), []);
+});
+
 test('chairs warns about a chair with no room, and a toggle variant changes the table', () => {
   const rule = { kind: 'chairs' };
   assert.deepEqual(kinds({ rules: [rule], placements: [['t', 'table', 90, 70]] }, 'chairs'), []);
@@ -250,6 +278,193 @@ test('cluster keeps a group together, touching its anchor, in an allowed room, o
     ['r: not in a room this group is allowed in', 'c: not in a room this group is allowed in']);
   const walk = [rule, { kind: 'walkway', pieces: { tags: ['table'] }, width: 36 }];
   assert.deepEqual(kinds({ rules: walk, placements: [rug, ['c', 'cart', 68, 100], ['t', 'table', 106, 40]] }, 'cluster'), ['c: sits in a walkway']);
+});
+
+test('the window rule is on by default for every piece, with exceptions, and a house can turn it off', () => {
+  const table = ['t', 'table', 5, 60];
+  const on = run({ defaultRules: {}, placements: [table] });
+  assert.deepEqual(reasonsOf(on.results), ['t: in front of a window']);
+  assert.equal(on.results[0].rule, 'windows');
+  assert.equal(run({ defaultRules: { windows: false }, placements: [table] }).results.length, 0);
+  assert.equal(run({ defaultRules: {}, placements: [['t', 'table', 5, 60, 0, { allowUnderWindow: true }]] }).results.length, 0);
+  assert.equal(run({ defaultRules: {}, catalog: { table: { label: 'Table', w: 60, d: 36, allowUnderWindow: true } }, placements: [table] }).results.length, 0);
+  // A house rule of the kind replaces the default; its allowUnderWindow selector lets tagged pieces stay.
+  const own = [{ kind: 'not-in-front-of-window', allowUnderWindow: { tags: ['table'] } }];
+  assert.equal(run({ defaultRules: {}, rules: own, placements: [table] }).results.length, 0);
+  assert.equal(run({ defaultRules: {}, placements: [['m', 'mat', 3, 50, 90]] }).results.length, 0);
+});
+
+test('bedroom-has-window flags a bedroom with no window traced, by the option\'s use of the room', () => {
+  const rule = { kind: 'bedroom-has-window' };
+  assert.deepEqual(run({ rules: [rule] }, { kind: 'bedroom-has-window' }).results.map(r => r.message),
+    ['Bedroom (bedroom): no window traced; a bedroom needs an egress window, so one is probably missing']);
+  const withWindow = floor();
+  withWindow.windows.push([360, 40, 360, 100]);
+  assert.equal(run({ rules: [rule], floors: { main: withWindow } }, { kind: 'bedroom-has-window' }).results.length, 0);
+  const asOffice = { A: { title: 'A', uses: { bedroom: 'office' }, placements: [] } };
+  assert.equal(run({ rules: [rule], options: asOffice }, { kind: 'bedroom-has-window' }).results.length, 0);
+});
+
+test('overheads: nothing taller than an overhead\'s bottom under it, and no head strike where people stand', () => {
+  const low = floor();
+  low.overheads = [{ a: [0, 130], b: [0, 170], depth: 12, bottom: 60, label: 'wall cabinet' }];
+  const spec = placements => ({ rules: [{ kind: 'overheads' }], floors: { main: low }, placements });
+  assert.deepEqual(kinds(spec([['b', 'box', 3, 135, 0, { height: 30 }]]), 'overheads'), []);
+  assert.deepEqual(kinds(spec([['b', 'box', 3, 135]]), 'overheads'), ["b: under the wall cabinet (bottom at 60\"), and its height isn't known"]);
+  assert.deepEqual(kinds(spec([['b', 'box', 3, 135, 0, { height: 70 }]]), 'overheads'), ['b: 70" tall, under the wall cabinet (bottom at 60")']);
+  assert.deepEqual(kinds(spec([['m', 'mat', 3, 120, 90]]), 'overheads'), ['m: the Mat is under the wall cabinet (bottom at 60"), below 80" head room']);
+  // A seat facing the wall needs room to stand up; so does a chair at the table's end.
+  assert.deepEqual(kinds(spec([['s', 'seat', 18, 130, 90, { height: 30 }]]), 'overheads'),
+    ['s: the room to stand up from the Seat is under the wall cabinet (bottom at 60"), below 80" head room']);
+  assert.deepEqual(kinds(spec([['t', 'table', 24, 132, 0, { height: 30 }]]), 'overheads'),
+    ['t: the chair on the west end is under the wall cabinet (bottom at 60"), below 80" head room']);
+  assert.deepEqual(kinds({ ...spec([['m', 'mat', 3, 120, 90]]), extra: { headClear: 58 } }, 'overheads'), []);
+  // A zero-width side check only tests the piece's edges against walls; nobody stands in it.
+  const unit = { unit: { label: 'Unit', w: 20, d: 20, clear: { side: 0 } } };
+  assert.deepEqual(kinds({ ...spec([['u', 'unit', 6, 135, 0, { height: 30 }]]), catalog: unit }, 'overheads'), []);
+  // With no normal given, the strip reaches into the room, whichever side that is.
+  assert.deepEqual(F.overheadRect(low, { a: [360, 20], b: [360, 60], depth: 12 }), { x: 348, y: 20, w: 12, h: 40 });
+  assert.deepEqual(F.overheadRect(low, { a: [0, 20], b: [0, 60], depth: 12 }), { x: 0, y: 20, w: 12, h: 40 });
+});
+
+test('activities: open floor may overlap only when its activities never happen at the same time', () => {
+  const catalog = { runner2: { label: 'Runner', w: 30, d: 70, clear: { back: 48, side: 12, name: 'safety zone' }, activities: ['run'] } };
+  const pl = [['r', 'runner2', 50, 20], ['m', 'mat', 40, 100, 0, { activities: ['yoga'] }]];
+  const rules = [{ kind: 'clearance' }];
+  assert.deepEqual(kinds({ rules, catalog, placements: pl }, 'clearance'), []);
+  assert.deepEqual(kinds({ rules, catalog, placements: pl, extra: { together: [['run', 'yoga']] } }, 'clearance'), ['r: safety zone blocked by Mat']);
+  assert.deepEqual(kinds({ rules, catalog, placements: [pl[0], ['m', 'mat', 40, 100]] }, 'clearance'), ['r: safety zone blocked by Mat']);
+  // Two zones, and a furniture body that's always there.
+  const zones = [['m', 'mat', 40, 100, 0, { activities: ['stretch'] }], ['n', 'mat', 60, 110, 0, { activities: ['yoga'] }]];
+  assert.deepEqual(kinds({ rules: [{ kind: 'no-overlap' }], placements: zones }, 'no-overlap'), []);
+  assert.equal(kinds({ rules: [{ kind: 'no-overlap' }], placements: zones, extra: { together: [['stretch', 'yoga']] } }, 'no-overlap').length, 2);
+  assert.deepEqual(kinds({ rules, catalog, placements: [pl[0], ['b', 'box', 50, 100, 0, { activities: ['yoga'] }]] }, 'clearance'), ['r: safety zone blocked by Box']);
+  // A piece pushed aside for the mat's activity may sit on the mat; one that stays put may not.
+  const pouf = { pouf: { label: 'Pouf', w: 20, d: 20, movable: true, activities: ['tv'] } };
+  const onMat = [['m', 'mat', 40, 100, 0, { activities: ['yoga'] }], ['p', 'pouf', 50, 105]];
+  assert.deepEqual(kinds({ rules: [{ kind: 'no-overlap' }], catalog: pouf, placements: onMat }, 'no-overlap'), []);
+  assert.equal(kinds({ rules: [{ kind: 'no-overlap' }], catalog: { pouf: { ...pouf.pouf, movable: false } }, placements: onMat }, 'no-overlap').length, 2);
+});
+
+test('counter-seats: a counter stool needs knee overhang and a clear seated zone', () => {
+  const catalog = {
+    bar: { label: 'Bar top', w: 60, d: 12, front: 'south', zone: true, mounted: { bottom: 35 }, counter: { overhang: 12 } },
+    shelf: { label: 'Shallow top', w: 60, d: 6, front: 'south', zone: true, mounted: { bottom: 35 }, counter: { overhang: 6 } },
+    stool: { label: 'Stool', w: 16, d: 16, seat: 'counter', height: 26, activities: ['breakfast'] },
+  };
+  const rules = [{ kind: 'counter-seats' }, { kind: 'no-overlap' }];
+  const bar = ['c', 'bar', 100, 3], stool = ['s', 'stool', 110, 10];
+  assert.deepEqual(reasonsOf(run({ rules, catalog, placements: [bar, stool] }).results), []);
+  assert.deepEqual(kinds({ rules, catalog, placements: [['c', 'shelf', 100, 3], ['s', 'stool', 110, 4]] }, 'counter-seats'), ['s: needs a 12" overhang for knees; the Shallow top has 6"']);
+  assert.deepEqual(kinds({ rules, catalog, placements: [bar, stool], extra: { kneeOverhang: 15 } }, 'counter-seats'), ['s: needs a 15" overhang for knees; the Bar top has 12"']);
+  assert.deepEqual(kinds({ rules, catalog, placements: [bar, ['s', 'stool', 110, 60]] }, 'counter-seats'), ['s: not pulled up to a counter edge']);
+  assert.deepEqual(kinds({ rules, catalog, placements: [bar, stool, ['b', 'box', 106, 36]] }, 'counter-seats'), ['s: needs 36" clear behind the counter edge (Box)']);
+  // A table's chairs count only when the table is used at the same time.
+  const table = ['t', 'table', 90, 52, 0, { activities: ['dinner'] }];
+  assert.deepEqual(kinds({ rules, catalog, placements: [bar, stool, table] }, 'counter-seats'), []);
+  const breakfast = ['t', 'table', 90, 52, 0, { activities: ['breakfast'] }];
+  assert.deepEqual(kinds({ rules, catalog, placements: [bar, stool, breakfast] }, 'counter-seats'), ['s: needs 36" clear behind the counter edge (a chair at the Table)']);
+});
+
+test('chairs: a table with a seat count needs that many open chair spots, with head room and clear of counter seats in use', () => {
+  const table = extra => ['t', 'table', 100, 70, 0, extra];
+  const box = ['b', 'box', 60, 76]; // blocks the west end
+  const rules = [{ kind: 'chairs' }];
+  assert.deepEqual(kinds({ rules, placements: [table(), box] }, 'chairs'), ['t: no room for the chair on the west end (Box)']);
+  assert.deepEqual(kinds({ rules, placements: [table({ seats: 5 }), box] }, 'chairs'), []);
+  assert.deepEqual(kinds({ rules, placements: [table({ seats: 6 }), box] }, 'chairs'), ['t: room for 5 of 6 chairs (west end: Box)']);
+  // The room to stand up behind the east end chair is under a low cabinet.
+  const f = floor();
+  f.overheads = [{ a: [190, 60], b: [190, 120], normal: [-1, 0], depth: 10, bottom: 60, label: 'cabinet' }];
+  assert.deepEqual(kinds({ rules, floors: { main: f }, placements: [table({ seats: 5 }), box] }, 'chairs'), ['t: room for 4 of 5 chairs (west end: Box; east end: a low overhead)']);
+  // A spot the table doesn't need is left empty, so nobody stands up under the cabinet.
+  const heads = seats => kinds({ rules: [{ kind: 'overheads' }], floors: { main: f }, placements: [table({ seats })] }, 'overheads');
+  assert.deepEqual(heads(5), []);
+  assert.deepEqual(heads(undefined), ['t: the chair on the east end is under the cabinet (bottom at 60"), below 80" head room']);
+  // A stool at a counter, used at breakfast, takes the floor behind it from the table's north chairs.
+  const catalog = { bar: { label: 'Bar top', w: 60, d: 12, front: 'south', zone: true, mounted: { bottom: 35 }, counter: { overhang: 12 } },
+    stool: { label: 'Stool', w: 16, d: 16, seat: 'counter', height: 26, activities: ['breakfast'] } };
+  const withStool = act => kinds({ rules: [...rules, { kind: 'counter-seats' }], catalog,
+    placements: [['c', 'bar', 100, 3], ['s', 'stool', 110, 10], ['t', 'table', 100, 60, 0, { seats: 6, activities: [act] }]] }, 'chairs');
+  assert.deepEqual(withStool('dinner'), []);
+  assert.deepEqual(withStool('breakfast'), ['t: room for 5 of 6 chairs (north side: the Stool\'s seat)']);
+  // With one spot to spare, the table leaves the stool's spot empty and the stool keeps its floor.
+  assert.deepEqual(kinds({ rules: [{ kind: 'counter-seats' }], catalog,
+    placements: [['c', 'bar', 100, 3], ['s', 'stool', 110, 10], ['t', 'table', 100, 60, 0, { seats: 5, activities: ['breakfast'] }]] }, 'counter-seats'), []);
+  // A round table seats one per `every` of its circumference.
+  const round = { round: { label: 'Round', w: 48, d: 48, round: true, chairs: { size: 18, every: 24 } } };
+  const m = F.load(require('./helpers.js').house({ catalog: round, placements: [['r', 'round', 100, 60]] }));
+  const sides = F.chairsFor(F.pieces(m, 'A')[0]).map(c => c.side);
+  assert.deepEqual(sides, ['north side', 'northeast side', 'southeast side', 'south side', 'southwest side', 'northwest side']);
+});
+
+test('visible-from-door wants a piece seen, or kept out of sight, from its room\'s entry door', () => {
+  const inView = ['b', 'box', 290, 66], tucked = ['b', 'box', 244, 150];
+  const most = { kind: 'visible-from-door', pieces: { ids: ['b'] }, max: 0.2 };
+  const least = { kind: 'visible-from-door', pieces: { ids: ['b'] }, min: 0.5 };
+  assert.deepEqual(kinds({ rules: [most], placements: [inView] }, 'visible-from-door'), ['b: 100% visible from the door (wants at most 20%)']);
+  assert.deepEqual(kinds({ rules: [most], placements: [tucked] }, 'visible-from-door'), []);
+  assert.deepEqual(kinds({ rules: [least], placements: [inView] }, 'visible-from-door'), []);
+  assert.match(kinds({ rules: [least], placements: [tucked] }, 'visible-from-door')[0], /^b: only \d+% visible from the door \(wants at least 50%\)$/);
+  assert.deepEqual(kinds({ rules: [{ ...most, uses: ['living'] }], placements: [inView] }, 'visible-from-door'), []);
+  assert.equal(kinds({ rules: [{ ...most, rooms: ['bedroom'] }], placements: [inView] }, 'visible-from-door').length, 1);
+});
+
+test('routes: a way in from the entry door to each bed side, seat, table, and door, blaming what closes it', () => {
+  const rule = { kind: 'routes', width: 24, rooms: ['bedroom'] };
+  const bed = ['bed', 'bed', 270, 3];
+  assert.deepEqual(kinds({ rules: [rule], placements: [bed] }, 'routes'), []);
+  // A dresser just inside the door closes the way to both sides of the bed.
+  assert.deepEqual(kinds({ rules: [rule], placements: [bed, ['d', 'box', 248, 66], ['x', 'box', 300, 150]] }, 'routes'),
+    ["d: blocks the 24\" way from the door (inner) to the Bed's first side", "d: blocks the 24\" way from the door (inner) to the Bed's second side"]);
+  // One side against a dresser by the wall.
+  assert.deepEqual(kinds({ rules: [rule], placements: [bed, ['d', 'box', 333, 90]] }, 'routes'), ["d: blocks the 24\" way from the door (inner) to the Bed's second side"]);
+  // The walk only has to come within its own width of a bed side (the side's room is open-sides' job);
+  // `reach` makes that stricter.
+  assert.deepEqual(kinds({ rules: [{ kind: 'routes', width: 30, rooms: ['bedroom'] }], placements: [bed] }, 'routes'), []);
+  assert.equal(kinds({ rules: [{ kind: 'routes', width: 30, reach: 12, rooms: ['bedroom'] }], placements: [bed] }, 'routes').length, 2);
+  // A counter stool faces its counter, so the way to it ends behind it.
+  const counter = { bar2: { label: 'Bar top', w: 100, d: 12, front: 'south', mounted: { bottom: 35 }, counter: { overhang: 12 } },
+    stool: { label: 'Stool', w: 16, d: 16, seat: 'counter', height: 26 } };
+  assert.deepEqual(kinds({ rules: [{ ...rule, reach: 12 }], catalog: counter, placements: [['c', 'bar2', 250, 3], ['s', 'stool', 290, 6]] }, 'routes'), []);
+  // A table's chairs stand in the way too, and the table is blamed for them.
+  const wide = { kind: 'routes', width: 30, rooms: ['bedroom'] }, table = ['t', 'table', 280, 118];
+  assert.deepEqual(kinds({ rules: [wide], placements: [['bed', 'bed', 270, 3], table] }, 'routes'), ["t: blocks the 30\" way from the door (inner) to the Bed's second side"]);
+  assert.deepEqual(kinds({ rules: [wide], placements: [['bed', 'bed', 270, 3], ['t', 'table', 280, 118, 0, { seats: 1 }]] }, 'routes'), []);
+  // A low overhead closes a route too.
+  const low = floor();
+  low.overheads = [{ a: [240, 0], b: [240, 180], depth: 30, bottom: 50 }];
+  assert.ok(kinds({ rules: [rule], floors: { main: low }, placements: [bed] }, 'routes').length > 0);
+});
+
+test('access keeps the floor in front of a rack or drawers clear of furniture, but not of people or pushed-aside pieces', () => {
+  const catalog = {
+    rack: { label: 'Rack', w: 40, d: 20, access: 36, activities: ['lifting'] },
+    dresser: { label: 'Dresser', w: 40, d: 18, access: true },
+    pouf: { label: 'Pouf', w: 20, d: 20, movable: true, activities: ['tv'] },
+  };
+  const rules = [{ kind: 'access' }];
+  const rack = ['k', 'rack', 100, 3, 180]; // against the north wall, facing south
+  assert.deepEqual(reasonsOf(run({ rules, catalog, placements: [rack] }).results), []);
+  assert.deepEqual(kinds({ rules, catalog, placements: [rack, ['b', 'box', 110, 30]] }, 'access'), ['b: blocks the access in front of the Rack', 'k: access blocked by Box']);
+  assert.deepEqual(kinds({ rules, catalog, placements: [rack, ['b', 'box', 110, 62]] }, 'access'), []);
+  // Open floor crosses it; a pouf pushed aside for lifting may sit in it, unless lifting and TV happen together.
+  assert.deepEqual(kinds({ rules, catalog, placements: [rack, ['m', 'mat', 90, 25]] }, 'access'), []);
+  assert.deepEqual(kinds({ rules, catalog, placements: [rack, ['p', 'pouf', 110, 25]] }, 'access'), []);
+  assert.equal(kinds({ rules, catalog, placements: [rack, ['p', 'pouf', 110, 25]], extra: { together: [['lifting', 'tv']] } }, 'access').length, 2);
+  // A piece that stays put blocks it even when it's used at other times.
+  assert.equal(kinds({ rules, catalog, placements: [rack, ['b', 'box', 110, 25, 0, { activities: ['tv'] }]] }, 'access').length, 2);
+  // Facing the wall, there's no room to open it; `true` means 30".
+  assert.deepEqual(kinds({ rules, catalog, placements: [['d', 'dresser', 100, 3, 0]] }, 'access'), ['d: its 30" access in front hits a wall']);
+  assert.deepEqual(F.accessZone(run({ catalog, placements: [['d', 'dresser', 100, 3, 180]] }).model, F.pieces(run({ catalog, placements: [['d', 'dresser', 100, 3, 180]] }).model, 'A')[0]).rect, { x: 100, y: 21, w: 40, h: 30 });
+});
+
+test('routes reach the front of a piece with an access zone', () => {
+  const catalog = { dresser: { label: 'Dresser', w: 40, d: 18, access: 24 } };
+  const rule = { kind: 'routes', width: 24, rooms: ['bedroom'] };
+  const dresser = ['d', 'dresser', 300, 3, 180];
+  assert.deepEqual(kinds({ rules: [rule], catalog, placements: [dresser] }, 'routes'), []);
+  assert.deepEqual(kinds({ rules: [rule], catalog, placements: [dresser, ['b', 'box', 290, 40], ['c', 'box', 314, 40], ['e', 'box', 333, 40], ['f', 'box', 266, 40]] }, 'routes').length > 0, true);
 });
 
 test('every rule kind has a test above', () => {

@@ -9,6 +9,11 @@ A house file is one JSON document: the floors, a furniture catalog, the rules a 
   "version": 1,
   "title": "123 Main St: layout options",
   "units": "in",
+  "headClear": 80,
+  "kneeOverhang": 12,
+  "activities": {},
+  "together": [],
+  "defaultRules": {},
   "toggles": [],
   "labels": {},
   "uses": {},
@@ -33,6 +38,8 @@ Two kinds of coordinates appear on a floor:
 
 So you can trace a plan in pixels, then add outlets in inches from the same origin as you find them.
 
+`headClear` is the lowest overhead people can stand or walk under (80 in or 203 cm by default), and `kneeOverhang` is the least counter overhang a counter seat needs for knees (12 in or 30 cm).
+
 ## Floors
 
 ```json
@@ -45,25 +52,27 @@ So you can trace a plan in pixels, then add outlets in inches from the same orig
                  "poly": [[204, 0], [360, 0], [360, 156], [204, 156]], "label": [262, 100] } ],
     "walls": { "exterior": [[0, 0, 360, 0]], "interior": [[204, 0, 204, 200]] },
     "windows": [[240, 0, 330, 0]],
-    "doors": [ { "id": "bedroomDoor", "a": [312, 156], "b": [344, 156], "swing": -1, "kind": "single" } ],
+    "doors": [ { "id": "bedroomDoor", "a": [312, 156], "b": [344, 156], "hinge": "b", "opensInto": "bedroom" } ],
     "fixtures": [ { "rect": [0, 288, 180, 312], "label": "counter" } ],
     "openings": [ { "a": [60, 168], "b": [168, 168], "label": "open to kitchen" } ],
     "fans": [ { "room": "bedroom" } ],
     "jacks": [ { "x": 356.5, "y": 100, "kind": "outlet", "label": "Bedroom outlet, east wall", "source": "photo 12" } ],
-    "grilles": [ { "a": [201.5, 120], "b": [201.5, 140], "normal": [-1, 0], "label": "Low return grille" } ]
+    "grilles": [ { "a": [201.5, 120], "b": [201.5, 140], "normal": [-1, 0], "label": "Low return grille" } ],
+    "overheads": [ { "a": [0, 300], "b": [0, 340], "depth": 12, "bottom": 54, "label": "wall cabinet" } ]
   }
 }
 ```
 
-- **rooms**: `poly` is the outline. The first room containing a point owns it. `use` names an entry in `uses` (the fill color), and an option can change it. `label` places the name, `small` uses a smaller font, and `vertical` turns it. `entry` names the door people come in through, which the placer's door preferences use. Without it, the first door on the room's edge counts.
+- **rooms**: `poly` is the outline. The first room containing a point owns it. `use` names an entry in `uses` (the fill color), and an option can change it. `label` places the name, `small` uses a smaller font, and `vertical` turns it. `entry` names the door people come in through, which the placer's door preferences and the `routes` and `visible-from-door` rules use. Without it, the first door on the room's edge counts. `aliases` lists other names for the room, which `floorfit audit` matches notes against.
 - **walls**: segments `[x1, y1, x2, y2]`, exterior or interior. Leave a gap where a door is. Thickness comes from `wallThickness` (default 6 and 4.5 in, or 15 and 11 cm).
 - **windows**: segments drawn over the wall line.
-- **doors**: `a` is the hinge side, `b` the other jamb. `swing` is +1 or -1: which side of the door line the leaf swings into (+y for a door along x, +x for a door along y). `kind` is `single`, `double` (two leaves from the middle), `overhead` (a garage door, no swing), or `opening`.
+- **doors**: `a` and `b` are the two jambs. Say which way a door opens with `hinge` (`"a"` or `"b"`, the jamb the leaf hangs from) and `opensInto` (the id of the room the leaf swings into). The older form still works: `a` is the hinge and `swing` is +1 or -1, the side of the door line the leaf swings into (+y for a door along x, +x for a door along y). `kind` is `single`, `double` (a leaf on each jamb, meeting in the middle), `slider` or `pocket` (no swing), `overhead` (a garage door), or `opening` (no door). A leaf sweeps a quarter circle from its hinge, and when it's open it rests flat along the wall on its hinge side, up to the room's corner. `door-swings-clear` keeps both clear.
 - **fixtures**: built-ins furniture can't overlap: counters, stairs (`"stairs": "h"` or `"v"` draws treads), a hearth (`"style": "hearth"`). `rect` is `[x1, y1, x2, y2]`.
 - **openings**: drawn as dashed lines, no wall.
 - **fans**: a ceiling fan at the room's center, or `at` a point. Drawn only.
 - **jacks**: fixed utility points: outlets, water, gas, vents, controls. `kind` names an entry in `jackKinds`. `inUse` marks one something is plugged into. `id` and `name` let a rule point at one ("washer box").
 - **grilles**: low return-air grilles: the wall line from `a` to `b`, and `normal`, the direction into the room.
+- **overheads**: wall cabinets, shelves, and anything else that hangs over the floor: the wall line from `a` to `b` (traced coordinates), `depth` out from the wall, and `bottom`, its height above the floor. `normal` points into the room; without it, the side a room is on counts. The `overheads` rule uses them, and the viewer draws them as hatched strips.
 - **image**: an optional plan image for tracing, in the same pixels as the traced coordinates. `floorfit build` inlines it, and a toggle with `"layer": "image"` shows or hides it.
 - **width**, **compareWidth**: the floor's drawing width in the viewer and in the Compare view, in screen pixels. Without them, the widest floor is 900 and 440 and the rest scale to match.
 
@@ -99,10 +108,19 @@ Each piece of furniture is a catalog entry, keyed by its type:
 - `screen: true` marks a TV or monitor: drawn black with a viewing cone. `stand: true` is a screen on a floor stand.
 - `clear` adds clearance zones: `back` deep behind, `front` deep in front, and `side` wide along both sides (back and front zones widen by `side` too). A `side` of 0 still checks the two side edges.
 - `opens` is a footprint the piece takes when opened (a sofa bed): `depth` from the back toward the front.
-- `chairs` puts chairs around a table: one at each end and one per `every` along each long side. The first `owned` are chairs you have.
+- `chairs` puts chairs around a table: one at each end and one per `every` along each long side, or with `round: true`, one per `every` of the circumference. The first `owned` are chairs you have. With `seats`, the table needs that many open spots and leaves the rest empty; without it, every spot needs room.
+- `round: true` draws the piece as a circle (or an ellipse).
+- `activities` names what the piece is used for (`["dinner"]`, `["lifting"]`). See [Activities](#activities).
+- `access` keeps the floor in front of the piece clear for reaching into it: `true` for the house default depth (30 in or 76 cm), a number for a depth, or `{ "depth": 36, "name": "access" }`. The `access` rule checks it.
+- `movable: true` marks a piece that gets pushed aside (an ottoman, a pouf). It may sit on open floor or in an access zone used at other times.
+- `allowUnderWindow: true` lets the piece stand in front of a window.
+- `mounted: { "bottom": 34 }` hangs the piece above the floor (a bar top, a wall desk): a piece with a `height` under `bottom` may sit beneath it.
+- `counter: { "overhang": 12 }` makes the piece's front edge a counter to sit at, with that much overhang for knees.
+- `seat: "counter"` marks a stool that pulls up to a counter.
 - `variants` change the size while a toggle is on: `{ "leaf": { "w": 78, "name": "with the leaf" } }`. The piece grows around its center.
 - `onlyWith` names a toggle: the piece exists only while it's on.
-- Display only: `height`, `folded` (a dashed inner outline), `toBuy`, `est`, `note`, `fill`.
+- `height` is how tall the piece stands. The `overheads` and `door-swings-clear` rules use it, and the viewer shows it.
+- Display only: `folded` (a dashed inner outline), `toBuy`, `est`, `note`, `fill`.
 
 ## Options
 
@@ -122,17 +140,31 @@ Each piece of furniture is a catalog entry, keyed by its type:
 }
 ```
 
+Options show as tabs in file order, labeled "Option A" and so on. Set `tab` to label one differently (`"tab": "Plan"`).
+
 A placement's `x` and `y` are its top-left corner at the catalog size, and `rot` is 0, 90, 180, or 270. Optional fields:
 
 - `label` overrides the catalog label for this piece.
 - `tags` adds tags.
 - `share` names a group of pieces used at different times (a mat and the rig that slides off it), so they may overlap.
-- `activities` names what a screen is kept for ("family"), for the `distinct-screens` and `exists` rules.
-- `chairsOwned` overrides the catalog's owned chair count for this table.
+- `activities` adds to the catalog's activities: what a screen is kept for ("family"), for the `distinct-screens` and `exists` rules, and when the piece is in use.
+- `chairsOwned` overrides the catalog's owned chair count for this table, and `seats` its seat count.
+- `height`, `allowUnderWindow`, `access`, and `movable` override the catalog's.
 
 `uses` changes a room's use in this option, and `useNotes` adds a line under the room's name.
 
 An option with `extends` starts from another option. It takes the base's text, then its own fields. `uses` and `useNotes` merge. Its placements are the base's, minus the ids in `remove` and in `add`, followed by `add` in order.
+
+## Activities
+
+```json
+"activities": { "yoga": { "label": "Yoga" }, "lifting": { "label": "Dumbbells" }, "kidsGaming": { "label": "Kids gaming" }, "breakfast": {} },
+"together": [ ["kidsGaming", "yoga"], ["kidsGaming", "lifting"] ]
+```
+
+Pieces and zones carry `activities`. `together` lists groups of activities that can happen at the same time. An activity always goes with itself, and two activities in no group together never happen at once.
+
+Rules use this to let things share floor that are never used at the same time: open floor zones may overlap each other, and a `movable` piece may sit on a zone or in an access zone, when none of their activities happen together. A piece or zone with no activities counts as in use all the time. Furniture bodies never overlap.
 
 ## Toggles
 
@@ -147,7 +179,9 @@ A toggle shows as a checkbox in the viewer. Without `layer`, it changes the layo
 
 ## Rules
 
-Every rule has a `kind`, and may have an `id`, a `severity` (`conflict` or `warning`), and a `reason` that replaces the generated text. An option fails when any rule finds a conflict. `needs-outlet` and `chairs` are warnings unless set otherwise.
+Every rule has a `kind`, and may have an `id`, a `severity` (`conflict`, `warning`, or `preference`), and a `reason` that replaces the generated text. An option fails when any rule finds a conflict. `needs-outlet` and `chairs` are warnings unless set otherwise. The placer counts warnings and preferences against a spot, preferences less.
+
+Two rules are on unless the house turns them off with `"defaultRules": { "windows": false, "access": false }` or lists its own rule of that kind: `not-in-front-of-window` for every piece, and `access`.
 
 Most rules pick pieces with a **selector**: `{ "tags": [...], "notTags": [...], "ids": [...], "types": [...], "activities": [...] }`. Every listed part must hold, and `tags` and `activities` match when the piece has any of them. A missing `pieces` selector means every piece. A missing `except`, `ignore`, or `allowOverlap` means none.
 
@@ -158,14 +192,19 @@ Results read `<piece label>: <reason>`, with the reason built from the house's o
 | Kind | Parameters | Finds |
 |---|---|---|
 | `inside-walls` | `pieces`, `except` | A piece overlapping a wall or fixture. |
-| `door-swings-clear` | `pieces`, `except` | A piece in a door's swing. |
+| `door-swings-clear` | `pieces`, `except`, `rests` (true), `doorstop` (4) | A piece in a door leaf's sweep, or standing where an open leaf rests against the wall, unless it's `doorstop` tall or less. `"rests": false` skips the resting spots. |
 | `door-approach` | `depth` (36), `doors`, `pieces`, `except` | A piece within `depth` of either side of a doorway. Zones don't count. |
-| `not-in-front-of-window` | `pieces`, `depth` (10) | A piece within `depth` of a window. |
-| `no-overlap` | `pieces`, `except` | Two pieces overlapping, unless they share a `share` group. |
-| `clearance` | `pieces`, `ignore` | A piece's `clear` zones hitting a wall, a door swing, or another piece (except `ignore` and the catalog's `allowOverlap`). |
+| `not-in-front-of-window` | `pieces`, `except`, `depth` (24), `allowUnderWindow` | A piece within `depth` of a window. Zones don't count, nor do pieces marked `allowUnderWindow` or selected by the rule's `allowUnderWindow`. |
+| `no-overlap` | `pieces`, `except` | Two pieces overlapping, unless they share a `share` group, one fits under the other, or they're zones (or a zone and a movable piece) never used at the same time. |
+| `clearance` | `pieces`, `ignore` | A piece's `clear` zones hitting a wall, a door swing, or another piece (except `ignore`, the catalog's `allowOverlap`, and zones never used at the same time). |
 | `open-footprint` | `pieces`, `ignore` | A piece's `opens` footprint hitting a wall or a piece (zones, shared pieces, and `allowOverlap` are fine). |
 | `walkway` | `pieces`, `width` | A band `width` wide around a piece crossing a wall, a door swing, or furniture. |
-| `chairs` | `pieces` | A table's chair with no room (a warning). |
+| `chairs` | `pieces` | A table's chair with no room (a warning), or a table with a seat count and fewer open spots. An open spot needs head room to stand up in and has to stay out of a counter seat's floor while both are in use. |
+| `access` | `pieces`, `except`, `ignore` | Furniture standing in the floor in front of a piece with `access`, or that floor hitting a wall. People, walkways, open floor, and movable pieces used at other times may cross it. |
+| `reachable` | `from`, `to`, `width` (28), `area`, `floor`, `ignore` | No path `width` wide from `from` to each of `to` (points as `{ "at": [x, y], "name": "..." }`) around walls, fixtures, low overheads, and furniture inside `area` ([x0, y0, x1, y1], default the whole floor). Zones are walked over. The pieces that alone close a path carry the conflict. |
+| `routes` | `width` (30), `rooms` or `uses`, `ignore`, `reach`, `step` (3), `beds`, `seats` | No way `width` wide from each room's entry door to the room's other doors, both sides of each bed, each table, the front of each piece with `access`, and each seat. Tables count with their chairs, and low overheads count as walls. The walk has to come within `reach` (its width) of each one. The pieces that alone close a way carry the conflict. |
+| `overheads` | `pieces`, `except`, `headClear`, `standUp` (12), `seats`, `zones`, `standOn` | A piece under an overhead (or a `mounted` piece) that isn't shorter than the overhead's bottom, and any place people stand up, sit, walk, or work out under an overhead lower than `headClear`: the room to stand up from a seat, chairs at tables and the room behind them, walkways, zones, clearance zones, and pieces `standOn` selects (a treadmill deck). |
+| `counter-seats` | `pieces`, `counters`, `reach` (4), `seated` (36), `every` (24), `kneeOverhang` | A counter seat not pulled up to a counter's edge, at a counter with less than `kneeOverhang` overhang, or with less than `seated` clear behind the edge (walls, door swings, furniture, and chairs at a table used at the same time). |
 
 ### Use
 
@@ -180,6 +219,8 @@ Results read `<piece label>: <reason>`, with the reason built from the house's o
 | `in-room` | `pieces`, `room` | A piece outside its room. |
 | `one-per-room` | `pieces`, `name` | Two selected pieces in one room. |
 | `open-sides` | `pieces`, `side`, `front`, `backCoverage`, `backToWall`, `backName`, `frontName`, `ignore` | A bed (or any piece) whose back isn't against a wall, or whose sides or front aren't open. `backCoverage` (0 to 1) asks for that share of the back against walls; without it, any contact counts. |
+| `bedroom-has-window` | `uses` (["bedroom"]) | A room of that use with no window on its edge: one is probably missing from the tracing. |
+| `visible-from-door` | `pieces`, `except`, `min`, `max`, `door`, `rooms` or `uses` | A piece less than `min` (0 to 1) or more than `max` in view from its room's entry door (or `door`). |
 | `cluster` | `pieces`, `anchor`, `touch`, `forbidRooms`, `forbidUses`, `forbidRoomsWith`, `clearOfWalkways`, `reasons` | A group not in an allowed room, not in its anchor's room, not touching the anchor (within `touch`), or in a walkway. |
 
 `faces` measures one of two ways:
@@ -208,6 +249,27 @@ A jack selector is `{ "id": ..., "kinds": [...], "inUse": true }`.
 | `spread` | `pieces`, `minRooms` | Selected pieces in fewer than `minRooms` rooms, across all floors. |
 | `exists` | `select`, `blame` | No piece in the option matches `select`; the `blame` pieces carry the conflict. |
 | `same-across-options` | `pieces` | A piece placed differently than in another option that has it. The reason may use `{option}`. |
+
+## Fixture notes for `floorfit audit`
+
+`floorfit audit house.json --fixtures notes.json` compares what you noted in the house against what's traced. A notes file is a JSON list, or an object whose first list value holds the entries. Each entry is one window, overhead, outlet, or door:
+
+```json
+[
+  { "kind": "window", "room": "Bedroom", "wall": "N", "from": "NW", "start": 40, "end": 100, "sill": 30 },
+  { "kind": "overhead", "room": "kitchen", "wall": "W", "from": "NW", "start": 0, "end": 68, "bottom": 61, "depth": 12 },
+  { "kind": "outlet", "room": "kitchen", "wall": "N", "from": "NE", "at": 15 },
+  { "kind": "door", "id": "bedroomDoor", "type": "single", "hinge": "N", "opensInto": "Bedroom" },
+  { "kind": "door", "room": "Bedroom", "wall": "E", "from": "NE", "start": 6, "end": 36, "type": "pocket" }
+]
+```
+
+- `room` is a room id, name, or alias. `wall` is N, E, S, or W, and `from` is the corner the distances run from. `start` and `end` are measured along that wall's longest edge.
+- A window needs `start` and `end`; `sill` and `head` are kept for reference. An overhead also has `bottom` and `depth`. An outlet is a point, `at` (or `pos`). A free-text `kind` that says duplex, outlet, or receptacle is an outlet, and any other (a switch, a jack, a grille) is skipped. An entry with no `kind` is a door when it has a door type, hinge, or swing, then a window when it has a `sill`, an overhead when it has a `bottom`, and an outlet otherwise.
+- A door names its house-file `id`, or its `room`, `wall`, and span. `type` is `single`, `double`, `slider`, `pocket`, or `opening`. `hinge` is the compass end the hinge is on, and `opensInto` the room the leaf swings into. A door with nothing verified to compare is listed as unverified.
+- The same fields with an `_in` suffix (`start_in`, `sill_in`, `bottom_in`), `from_corner`, `hinge_end` ("hinged at the north end"), and `swings_into` are read too.
+
+An outlet up to 3 ft from the noted spot counts as the same outlet. Each entry comes back as `ok`, `off` (more than `--tolerance` off, 12 in or 30 cm by default, or a different bottom, depth, door type, hinge, or swing), `missing` (not traced), `unknown-room`, `unverified`, or `skipped` (no position). Traced pieces inside one noted span are joined, and one traced window that covers several noted ones is compared as a group. `audit` exits 1 when anything is off, missing, or in a room the house file doesn't have.
 
 ## Labels
 

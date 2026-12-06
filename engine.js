@@ -13,12 +13,13 @@
   // Units and directions
   // ---------------------------------------------------------------------------
   const UNITS = {
-    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1 },
-    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54 },
+    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4 },
+    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10 },
   };
   // North is up: y grows to the south.
   const DIRS = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
 
+  const COMPASS8 = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   function compass(v) {
     if (Math.abs(v[0]) > Math.abs(v[1])) return v[0] > 0 ? 'east' : 'west';
     return v[1] > 0 ? 'south' : 'north';
@@ -40,6 +41,8 @@
     const ft = Math.floor(total / 12), inch = total % 12;
     return inch ? `${ft} ft ${inch} in` : `${ft} ft`;
   }
+  // A height: 61", 155 cm.
+  function fmtHeight(n, units) { return units === 'cm' ? `${round1(n)} cm` : `${round1(n)}"`; }
   function round1(n) { return Math.round(n * 10) / 10; }
   function article(noun) { return (/^[aeiou]/i.test(noun) ? 'an ' : 'a ') + noun; }
 
@@ -104,7 +107,10 @@
     const model = {
       house, id: house.id, version: house.version || 1, title: house.title || house.id, units, unit,
       storeKey: `${house.id}-layout-v${house.version || 1}`,
-      uses: house.uses || {}, catalog: {}, rules: (house.rules || []).map((r, i) => ({ ...r, index: i })),
+      uses: house.uses || {}, catalog: {}, rules: withDefaultRules(house).map((r, i) => ({ ...r, index: i })),
+      headClear: house.headClear != null ? house.headClear : unit.headClear,
+      kneeOverhang: house.kneeOverhang != null ? house.kneeOverhang : unit.knee,
+      activities: house.activities || {}, together: (house.together || []).map(g => new Set(g)),
       toggles: house.toggles || [], jackKinds: house.jackKinds || {}, labels: house.labels || {},
       wall: { ...unit.wall, ...(house.wallThickness || {}) },
       floors: {}, floorOrder: Object.keys(house.floors), options: {}, optionOrder: Object.keys(house.options),
@@ -125,6 +131,27 @@
     return model;
   }
 
+  // Rules every house gets unless it has its own rule of that kind or turns the default off
+  // ("defaultRules": { "windows": false }).
+  function withDefaultRules(house) {
+    const rules = (house.rules || []).slice(), off = house.defaultRules || {};
+    if (off.windows !== false && !rules.some(r => r.kind === 'not-in-front-of-window')) {
+      rules.push({ kind: 'not-in-front-of-window', id: 'windows', default: true });
+    }
+    if (off.access !== false && !rules.some(r => r.kind === 'access')) rules.push({ kind: 'access', id: 'access', default: true });
+    return rules;
+  }
+  // Whether two activities can happen at the same time: the same activity, or both in one `together` group.
+  function together(model, a, b) {
+    return a === b || model.together.some(g => g.has(a) && g.has(b));
+  }
+  // Two pieces whose open floor may overlap: both carry activities, and none of one's ever happens with
+  // any of the other's. Furniture bodies are always there, so they never qualify.
+  function neverTogether(model, p, q) {
+    if (!p.activities.length || !q.activities.length) return false;
+    return !p.activities.some(a => q.activities.some(b => together(model, a, b)));
+  }
+
   function loadFloor(model, key, f) {
     const tr = f.trace || {}, s = tr.scale == null ? 1 : tr.scale, [ox, oy] = tr.origin || [0, 0];
     // Traced coordinates (rooms, walls, windows, doors, fixtures, openings, label points) convert to house units.
@@ -139,7 +166,11 @@
       rooms: (f.rooms || []).map(r => ({ ...r, poly: r.poly.map(p => T(p[0], p[1])), label: r.label ? T(r.label[0], r.label[1]) : null })),
       walls,
       windows: (f.windows || []).map(w => ({ a: T(w[0], w[1]), b: T(w[2], w[3]) })),
-      doors: (f.doors || []).map((d, i) => ({ ...d, id: d.id || `door${i + 1}`, a: T(d.a[0], d.a[1]), b: T(d.b[0], d.b[1]), kind: d.kind || 'single', swing: d.swing || 1 })),
+      doors: (f.doors || []).map((d, i) => {
+        // `a` is the hinge end from here on: `hinge: 'b'` swaps the ends.
+        const [a, b] = d.hinge === 'b' ? [d.b, d.a] : [d.a, d.b];
+        return { ...d, id: d.id || `door${i + 1}`, a: T(a[0], a[1]), b: T(b[0], b[1]), kind: d.kind || 'single', swing: d.swing || 1 };
+      }),
       fixtures: (f.fixtures || []).map(x => {
         const [x1, y1] = T(x.rect[0], x.rect[1]), [x2, y2] = T(x.rect[2], x.rect[3]);
         return { ...x, rect: { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } };
@@ -148,7 +179,19 @@
       fans: f.fans || [],
       jacks: f.jacks || [],
       grilles: f.grilles || [],
+      overheads: (f.overheads || []).map(o => ({ ...o, a: T(o.a[0], o.a[1]), b: T(o.b[0], o.b[1]) })),
     };
+    for (const d of floor.doors) {
+      // `opensInto` (a room id) sets the swing: the leaf opens toward that room's side of the doorway.
+      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], horiz = Math.abs(d.b[1] - d.a[1]) < 0.01, n = horiz ? [0, 1] : [1, 0];
+      if (d.opensInto) {
+        const room = floor.rooms.find(r => r.id === d.opensInto);
+        if (!room) throw new Error(`door ${d.id} opens into unknown room "${d.opensInto}"`);
+        d.swing = pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6) ? 1 : -1;
+      }
+      const into = floor.rooms.find(r => pointInPoly(r.poly, m[0] + n[0] * 6 * d.swing, m[1] + n[1] * 6 * d.swing));
+      d.into = into ? into.id : null;
+    }
     floor.wallRects = walls.map(w => {
       const t = (w.exterior ? model.wall.exterior : model.wall.interior) / 2;
       return { x: Math.min(w.a[0], w.b[0]) - t, y: Math.min(w.a[1], w.b[1]) - t, w: Math.abs(w.b[0] - w.a[0]) + 2 * t, h: Math.abs(w.b[1] - w.a[1]) + 2 * t };
@@ -156,7 +199,9 @@
     // Walls and fixed fixtures (counters, stairs, a hearth): furniture can't overlap either.
     floor.obstacles = floor.wallRects.concat(floor.fixtures.map(x => x.rect));
     floor.swings = swingRects(floor);
+    floor.rests = restRects(floor, model.unit.leaf);
     floor.bounds = boundsOf(floor.rooms.flatMap(r => r.poly));
+    for (const o of floor.overheads) o.rect = overheadRect(floor, o);
     return floor;
   }
 
@@ -180,25 +225,76 @@
   // ---------------------------------------------------------------------------
   // Floor geometry
   // ---------------------------------------------------------------------------
-  function swingRects(floor) {
+  // Each swinging leaf's hinge, its latch end, and the way it opens. `a` is the hinge of a single door; a
+  // pair hinges at both ends.
+  function leavesOf(d) {
+    if (!swings(d)) return [];
+    const horiz = Math.abs(d.b[1] - d.a[1]) < 0.01, n = horiz ? [0, d.swing] : [d.swing, 0];
+    const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    return d.kind === 'double' ? [{ hinge: d.a, latch: m, n }, { hinge: d.b, latch: m, n }] : [{ hinge: d.a, latch: d.b, n }];
+  }
+  const rectAround = pts => { const b = boundsOf(pts); return { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }; };
+  // A leaf's sweep: the quarter circle from its hinge, as `bands` strips stepping in toward the hinge, so
+  // the corner the leaf never reaches stays free and a wrong hinge side changes the result.
+  function sweepRects(leaf, bands) {
+    const { hinge: h, latch, n } = leaf, len = Math.hypot(latch[0] - h[0], latch[1] - h[1]), e = [(latch[0] - h[0]) / len, (latch[1] - h[1]) / len];
+    const at = (u, v) => [h[0] + e[0] * u + n[0] * v, h[1] + e[1] * u + n[1] * v];
     const out = [];
-    for (const d of floor.doors) {
-      if (d.kind === 'overhead' || d.kind === 'opening') continue;
-      const [ax, ay] = d.a, [bx, by] = d.b;
-      const horiz = Math.abs(by - ay) < 0.01;
-      const leaves = d.kind === 'double' ? [[ax, ay, (ax + bx) / 2, (ay + by) / 2], [(ax + bx) / 2, (ay + by) / 2, bx, by]] : [[ax, ay, bx, by]];
-      for (const [x1, y1, x2, y2] of leaves) {
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        if (horiz) out.push({ x: Math.min(x1, x2), y: d.swing > 0 ? y1 : y1 - len, w: len, h: len, door: d.id });
-        else out.push({ x: d.swing > 0 ? x1 : x1 - len, y: Math.min(y1, y2), w: len, h: len, door: d.id });
-      }
+    for (let i = 0; i < bands; i++) {
+      const v0 = len * i / bands, v1 = len * (i + 1) / bands, u = Math.sqrt(len * len - v0 * v0);
+      out.push(rectAround([at(0, v0), at(u, v0), at(0, v1), at(u, v1)]));
     }
     return out;
   }
+  // Where an open leaf rests flat along the wall on its hinge side, `depth` out from the wall. A wall that
+  // turns the corner before the leaf's full width stops it there, so the strip ends where the room does.
+  function restRect(leaf, depth, floor) {
+    const { hinge: h, latch, n } = leaf, len = Math.hypot(latch[0] - h[0], latch[1] - h[1]), e = [(latch[0] - h[0]) / len, (latch[1] - h[1]) / len];
+    const k = Math.min(depth / 2, 2), off = t => [h[0] - e[0] * t + n[0] * k, h[1] - e[1] * t + n[1] * k];
+    const room = floor && roomAt(floor, ...off(0.5));
+    let t = len;
+    if (room) for (let s = 1; s <= len; s++) if (!pointInPoly(room.poly, ...off(s))) { t = s - 1; break; }
+    if (t <= 0) return null;
+    return rectAround([h, [h[0] - e[0] * t, h[1] - e[1] * t], [h[0] + n[0] * depth, h[1] + n[1] * depth], [h[0] - e[0] * t + n[0] * depth, h[1] - e[1] * t + n[1] * depth]]);
+  }
+  function swingRects(floor) {
+    const out = [];
+    for (const d of floor.doors) for (const leaf of leavesOf(d)) for (const r of sweepRects(leaf, 4)) out.push({ ...r, door: d.id });
+    return out;
+  }
+  function restRects(floor, depth) {
+    const out = [];
+    for (const d of floor.doors) for (const leaf of leavesOf(d)) { const r = restRect(leaf, depth, floor); if (r) out.push({ ...r, door: d.id }); }
+    return out;
+  }
+  // Doors with a leaf that swings: not overhead doors, open doorways, sliders, or pocket doors.
+  function swings(d) { return !['overhead', 'opening', 'slider', 'pocket'].includes(d.kind); }
   function windowRects(floor, depth) {
     return floor.windows.map(w => {
       const [x1, y1] = w.a, [x2, y2] = w.b;
       return { x: Math.min(x1, x2) - (x1 === x2 ? depth : 0), y: Math.min(y1, y2) - (y1 === y2 ? depth : 0), w: Math.abs(x2 - x1) + (x1 === x2 ? 2 * depth : 0), h: Math.abs(y2 - y1) + (y1 === y2 ? 2 * depth : 0) };
+    });
+  }
+  // The floor strip under a wall-mounted overhead: `depth` out from its wall segment, on the side `normal`
+  // points to, or else the side a room is on.
+  function overheadRect(floor, o) {
+    const horiz = Math.abs(o.b[1] - o.a[1]) < 0.01;
+    let n = o.normal;
+    if (!n) {
+      const m = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2], k = (o.depth || 0) / 2 + 3;
+      n = horiz ? [0, 1] : [1, 0];
+      if (!roomAt(floor, m[0] + n[0] * k, m[1] + n[1] * k)) n = [-n[0], -n[1]];
+    }
+    const xs = [o.a[0], o.b[0], o.a[0] + n[0] * o.depth, o.b[0] + n[0] * o.depth];
+    const ys = [o.a[1], o.b[1], o.a[1] + n[1] * o.depth, o.b[1] + n[1] * o.depth];
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  // The windows on a room's edge: the room is on one side of the window's midpoint.
+  function windowsOf(floor, room) {
+    return floor.windows.filter(w => {
+      const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], horiz = Math.abs(w.b[1] - w.a[1]) < 0.01;
+      const n = horiz ? [0, 1] : [1, 0];
+      return [8, -8].some(k => pointInPoly(room.poly, m[0] + n[0] * k, m[1] + n[1] * k));
     });
   }
   function roomAt(floor, x, y) { return floor.rooms.find(rm => pointInPoly(rm.poly, x, y)); }
@@ -295,7 +391,8 @@
     const [w, h] = dims(model, pl.type, rot, toggles);
     return {
       id: pl.id, type: pl.type, floor: pos.floor || pl.floor, rot, cx: pos.cx, cy: pos.cy, w, h, spec,
-      label: pl.label || spec.label, share: pl.share || '', activities: pl.activities || [],
+      label: pl.label || spec.label, share: pl.share || '', activities: [...new Set([...(spec.activities || []), ...(pl.activities || [])])],
+      height: pl.height != null ? pl.height : spec.height,
       tags: new Set([...(spec.tags || []), ...(pl.tags || [])]), placement: pl,
     };
   }
@@ -322,6 +419,14 @@
     if (c.front) out.push(edgeBand(r, f, c.front, side));
     return out;
   }
+  // The floor in front of a piece you reach into or stand at (drawers, shelves, a rack): `access` deep
+  // (true means the unit's default), across the piece's front. Its activity is the piece's own.
+  function accessZone(model, p) {
+    const a = p.placement.access != null ? p.placement.access : p.spec.access;
+    if (!a) return null;
+    const depth = a === true ? model.unit.access : typeof a === 'number' ? a : (a.depth || model.unit.access);
+    return { rect: edgeBand(rectOf(p), facing(p), depth, 0), depth, name: (a && a.name) || 'access' };
+  }
   // The footprint when a piece opens up (a sofa bed), `depth` from its back toward its front.
   function openFootprint(p) {
     const o = p.spec.opens;
@@ -332,23 +437,44 @@
     if (f[0] < 0) return { x: r.x + r.w - D, y: r.y, w: D, h: r.h };
     return { x: r.x, y: r.y, w: D, h: r.h };
   }
-  // Chairs around a table from the catalog's `chairs`: one at each end and one per `every` along each long side.
+  // Chairs around a table from the catalog's `chairs`: one at each end and one per `every` along each long
+  // side, or for a `round` table, one per `every` of its circumference, evenly spaced from the north.
   function chairsFor(p) {
     const c = p.spec.chairs;
     if (!c) return [];
     const size = c.size, owned = p.placement.chairsOwned != null ? p.placement.chairsOwned : (c.owned || 0);
     const r = rectOf(p);
-    const alongX = r.w >= r.h, L = alongX ? r.w : r.h, n = Math.max(1, Math.floor(L / c.every));
     const out = [];
-    const endA = alongX ? { x: r.x - size, y: r.y + r.h / 2 - size / 2, side: 'west end' } : { x: r.x + r.w / 2 - size / 2, y: r.y - size, side: 'north end' };
-    const endB = alongX ? { x: r.x + r.w, y: r.y + r.h / 2 - size / 2, side: 'east end' } : { x: r.x + r.w / 2 - size / 2, y: r.y + r.h, side: 'south end' };
-    out.push(endA, endB);
-    for (let i = 0; i < n; i++) {
-      const k = (alongX ? r.x : r.y) + L * (i + 0.5) / n - size / 2;
-      if (alongX) { out.push({ x: k, y: r.y - size, side: 'north side' }); out.push({ x: k, y: r.y + r.h, side: 'south side' }); }
-      else { out.push({ x: r.x - size, y: k, side: 'west side' }); out.push({ x: r.x + r.w, y: k, side: 'east side' }); }
+    if (p.spec.round) {
+      const R = Math.min(r.w, r.h) / 2 + size / 2, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      const n = Math.max(1, Math.floor(Math.PI * Math.min(r.w, r.h) / c.every));
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + 2 * Math.PI * i / n, away = [Math.cos(a), Math.sin(a)];
+        out.push({ x: cx + away[0] * R - size / 2, y: cy + away[1] * R - size / 2, side: `${COMPASS8[Math.round((Math.atan2(away[1], away[0]) + Math.PI / 2) / (Math.PI / 4) + 8) % 8]} side`, away });
+      }
+    } else {
+      const alongX = r.w >= r.h, L = alongX ? r.w : r.h, n = Math.max(1, Math.floor(L / c.every));
+      const endA = alongX ? { x: r.x - size, y: r.y + r.h / 2 - size / 2, side: 'west end', away: [-1, 0] } : { x: r.x + r.w / 2 - size / 2, y: r.y - size, side: 'north end', away: [0, -1] };
+      const endB = alongX ? { x: r.x + r.w, y: r.y + r.h / 2 - size / 2, side: 'east end', away: [1, 0] } : { x: r.x + r.w / 2 - size / 2, y: r.y + r.h, side: 'south end', away: [0, 1] };
+      out.push(endA, endB);
+      for (let i = 0; i < n; i++) {
+        const k = (alongX ? r.x : r.y) + L * (i + 0.5) / n - size / 2;
+        if (alongX) { out.push({ x: k, y: r.y - size, side: 'north side', away: [0, -1] }); out.push({ x: k, y: r.y + r.h, side: 'south side', away: [0, 1] }); }
+        else { out.push({ x: r.x - size, y: k, side: 'west side', away: [-1, 0] }); out.push({ x: r.x + r.w, y: k, side: 'east side', away: [1, 0] }); }
+      }
     }
-    return out.map((q, i) => ({ x: q.x, y: q.y, w: size, h: size, side: q.side, owned: i < owned, table: p.id }));
+    return out.map((q, i) => ({ x: q.x, y: q.y, w: size, h: size, side: q.side, away: q.away, owned: i < owned, table: p.id }));
+  }
+  // How many chairs a table has to seat: the placement's `seats`, else the catalog's `chairs.seats`. With
+  // no count, every chair position has to be open.
+  function seatsOf(p) {
+    if (p.placement.seats != null) return p.placement.seats;
+    return p.spec.chairs && p.spec.chairs.seats != null ? p.spec.chairs.seats : null;
+  }
+  // A chair and the room behind it to stand up in.
+  function chairBand(ch, up) {
+    const r = { x: ch.x, y: ch.y, w: ch.w, h: ch.h }, a = ch.away;
+    return { x: Math.min(r.x, r.x + a[0] * up), y: Math.min(r.y, r.y + a[1] * up), w: r.w + Math.abs(a[0]) * up, h: r.h + Math.abs(a[1]) * up };
   }
   // The four strips around a piece for open-sides rules: back (4 deep), both sides, and front.
   function sideZones(p, side, front) {
@@ -399,7 +525,7 @@
     const ctx = {
       model, option, floorKey, floor, list, all, every, toggles, units: model.units,
       obstacles: floor.obstacles, swings: floor.swings,
-      faced: new Map(), usedBy: new Map(), walkways: [], chairs: [], results: [], seen: new Set(), allOptions,
+      faced: new Map(), usedBy: new Map(), walkways: [], chairs: [], short: [], results: [], seen: new Set(), allOptions,
       rect: rectOf,
       roomOf(p) {
         if (!roomCache.has(p)) { const c = center(rectOf(p)); roomCache.set(p, roomAt(model.floors[p.floor], c[0], c[1])); }
@@ -415,8 +541,8 @@
 
   function emit(ctx, rule, subjects, reason, extra) {
     const p = subjects[0];
-    const reasons = (extra && extra.reasons) || { [p.id]: reason };
-    const message = (extra && extra.message) || `${p.label}: ${reason}`;
+    const reasons = (extra && extra.reasons) || (p ? { [p.id]: reason } : {});
+    const message = (extra && extra.message) || (p ? `${p.label}: ${reason}` : reason);
     const key = `${rule.index}|${subjects.map(s => s.id).join(',')}|${message}`;
     if (ctx.seen.has(key)) return;
     ctx.seen.add(key);
@@ -428,6 +554,51 @@
   const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
 
   // Evaluate an option. Options: { toggles, state }, where state is the option's moved pieces.
+  // Every table's chairs. A table with a seat count uses that many open positions and leaves the rest
+  // spare; an open position also needs head room to stand up in and has to stay out of a counter seat's
+  // floor while both are in use.
+  function placeChairs(ctx) {
+    const up = ctx.model.unit.standUp;
+    const low = lowOverheads(ctx);
+    const counters = counterSeatZones(ctx);
+    for (const p of ctx.list) {
+      const seats = seatsOf(p);
+      const list = chairsFor(p).map(ch => {
+        const why = [];
+        if (ctx.obstacles.some(w => overlap(ch, w))) why.push('a wall');
+        if (ctx.swings.some(w => overlap(ch, w))) why.push('a door swing');
+        const q = ctx.list.find(o => o.id !== ch.table && overlap(ch, rectOf(o)));
+        if (q) why.push(q.spec.label);
+        if (seats != null) {
+          if (low.some(o => overlap(chairBand(ch, up), o))) why.push('a low overhead');
+          for (const z of counters) if (!apart(ctx.model, p, z.seat) && overlap(ch, z.rect)) why.push(`the ${z.seat.spec.label}'s seat`);
+        }
+        return { ...ch, why: [...new Set(why)].join(', ') };
+      });
+      if (seats == null) { for (const ch of list) ctx.chairs.push({ ...ch, bad: !!ch.why }); continue; }
+      const open = list.filter(ch => !ch.why).slice(0, seats);
+      for (const ch of list) ctx.chairs.push({ ...ch, bad: false, spare: !open.includes(ch) });
+      if (open.length < seats) ctx.short.push({ table: p.id, seats, open: open.length, blocked: list.filter(ch => ch.why) });
+    }
+  }
+  // Two pieces whose activities never happen at the same time (an empty list counts as any time).
+  function apart(model, p, q) {
+    return !!(p.activities.length && q.activities.length && !p.activities.some(a => q.activities.some(b => together(model, a, b))));
+  }
+  // The floor each counter seat needs, under every counter-seats rule.
+  function counterSeatZones(ctx) {
+    const out = [];
+    for (const rule of ctx.model.rules) {
+      if (rule.kind !== 'counter-seats') continue;
+      const counters = ctx.list.filter(p => (rule.counters ? selects(p, rule.counters) : true) && p.spec.counter);
+      for (const s of ctx.list.filter(p => (rule.pieces ? selects(p, rule.pieces) : true) && p.spec.seat === 'counter')) {
+        const at = counterFor(s, counters, rule.reach != null ? rule.reach : 4);
+        if (at) out.push({ seat: s, rect: seatedZone(ctx, rule, s, at) });
+      }
+    }
+    return out;
+  }
+
   function evaluate(model, optionId, opts) {
     opts = opts || {};
     const toggles = toggleState(model, opts.toggles);
@@ -440,14 +611,7 @@
       const ctx = makeCtx(model, option, fk, all, every, toggles, opts.allOptions);
       // Facing comes first: what each piece faces feeds the screen and outlet rules.
       for (const p of ctx.list) for (const rule of model.rules) if (rule.kind === 'faces' && selects(p, rule.pieces)) faces(ctx, rule, p);
-      for (const p of ctx.list) for (const ch of chairsFor(p)) {
-        const why = [];
-        if (ctx.obstacles.some(w => overlap(ch, w))) why.push('a wall');
-        if (ctx.swings.some(w => overlap(ch, w))) why.push('a door swing');
-        const q = ctx.list.find(o => o.id !== ch.table && overlap(ch, rectOf(o)));
-        if (q) why.push(q.spec.label);
-        ctx.chairs.push({ ...ch, bad: why.length > 0, why: why.join(', ') });
-      }
+      placeChairs(ctx);
       for (const rule of model.rules) if (rule.kind === 'walkway') walkwayRects(ctx, rule);
       for (const rule of model.rules) if (rule.kind !== 'faces') RULES[rule.kind](ctx, rule);
       out.floors[fk] = { results: ctx.results, walkways: ctx.walkways, chairs: ctx.chairs, faced: ctx.faced, usedBy: ctx.usedBy };
@@ -579,6 +743,10 @@
     'door-swings-clear'(ctx, rule) {
       for (const p of ctx.select(rule.pieces, rule.except)) {
         if (ctx.swings.some(w => overlap(rectOf(p), w))) emit(ctx, rule, [p], rule.reason || 'blocks a door swing');
+        // Where the open leaf rests along the wall, only something under doorstop height may stand.
+        const low = rule.doorstop != null ? rule.doorstop : ctx.model.unit.doorstop;
+        if (rule.rests !== false && !p.spec.zone && !(p.height != null && p.height <= low)
+          && ctx.floor.rests.some(w => overlap(rectOf(p), w))) emit(ctx, rule, [p], rule.reason || 'stands where a door rests open against the wall');
       }
     },
     'door-approach'(ctx, rule) {
@@ -597,9 +765,36 @@
       }
     },
     'not-in-front-of-window'(ctx, rule) {
-      const wins = windowRects(ctx.floor, rule.depth != null ? rule.depth : 10);
+      const wins = windowRects(ctx.floor, rule.depth != null ? rule.depth : ctx.model.unit.window);
+      // Open floor zones aren't furniture, so they may sit in front of a window. So may a piece marked
+      // `allowUnderWindow` (in the catalog or the placement) or one the rule's `allowUnderWindow` selects.
       for (const p of ctx.select(rule.pieces, rule.except)) {
+        if (p.spec.zone || p.spec.allowUnderWindow || p.placement.allowUnderWindow || has(p, rule.allowUnderWindow)) continue;
         if (wins.some(w => overlap(rectOf(p), w))) emit(ctx, rule, [p], rule.reason || 'in front of a window');
+      }
+    },
+    access(ctx, rule) {
+      for (const p of ctx.select(rule.pieces, rule.except)) {
+        const z = accessZone(ctx.model, p);
+        if (!z) continue;
+        if (ctx.obstacles.some(w => overlap(z.rect, w))) emit(ctx, rule, [p], `its ${ctx.len(z.depth)} ${z.name} in front hits a wall`);
+        // People, walkways, and open floor may cross it. A movable piece may sit in it when it's pushed aside
+        // for this piece's activity (their activities never happen together). Furniture bodies may not.
+        for (const q of ctx.list) {
+          if (q === p || q.spec.zone || q.spec.mounted || has(q, rule.ignore) || fitsUnder(q, p)) continue;
+          if (isMovable(q) && neverTogether(ctx.model, p, q)) continue;
+          if (overlap(z.rect, rectOf(q))) emit(ctx, rule, [q, p], null, {
+            reasons: { [q.id]: `blocks the ${z.name} in front of the ${p.spec.label}`, [p.id]: `${z.name} blocked by ${q.spec.label}` },
+            message: `${q.label} blocks the ${ctx.len(z.depth)} ${z.name} in front of the ${p.label}` });
+        }
+      }
+    },
+    'bedroom-has-window'(ctx, rule) {
+      const uses = rule.uses || ['bedroom'];
+      for (const room of ctx.floor.rooms) {
+        if (!uses.includes(ctx.useOf(room)) || windowsOf(ctx.floor, room).length) continue;
+        const name = room.name || room.id;
+        emit(ctx, rule, [], null, { message: rule.reason ? fill(rule.reason, { room: name }) : `${name} (${room.id}): no window traced; a bedroom needs an egress window, so one is probably missing` });
       }
     },
     'no-overlap'(ctx, rule) {
@@ -607,6 +802,10 @@
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
         if (a.share && a.share === b.share) continue; // used at different times
+        // Open floor may share space with open floor, or with a piece that gets pushed aside, when their
+        // activities never happen together.
+        if ((a.spec.zone || b.spec.zone) && (a.spec.zone || isMovable(a)) && (b.spec.zone || isMovable(b)) && neverTogether(ctx.model, a, b)) continue;
+        if (fitsUnder(a, b) || fitsUnder(b, a)) continue;
         if (overlap(rectOf(a), rectOf(b))) {
           emit(ctx, rule, [a, b], null, { reasons: { [a.id]: 'overlaps ' + b.spec.label, [b.id]: 'overlaps ' + a.spec.label }, message: `${a.label} overlaps ${b.label}` });
         }
@@ -621,7 +820,8 @@
           if (ctx.obstacles.some(w => overlap(z, w))) emit(ctx, rule, [p], `${name} hits a wall`);
           if (ctx.swings.some(w => overlap(z, w))) emit(ctx, rule, [p], `${name} crosses a door swing`);
           for (const q of ctx.list) {
-            if (q === p || has(q, rule.ignore) || has(q, c.allowOverlap)) continue;
+            if (q === p || has(q, rule.ignore) || has(q, c.allowOverlap) || fitsUnder(q, p)) continue;
+            if (q.spec.zone && neverTogether(ctx.model, p, q)) continue;
             if (overlap(z, rectOf(q))) emit(ctx, rule, [p, q], `${name} blocked by ${q.spec.label}`);
           }
         }
@@ -775,6 +975,118 @@
       if (ctx.every.some(q => selects(q, rule.select))) return;
       for (const p of ctx.select(rule.blame)) emit(ctx, rule, [p], rule.reason || 'no piece in this option fills a required role');
     },
+    reachable(ctx, rule) {
+      if (rule.floor && rule.floor !== ctx.floorKey) return;
+      const W = rule.width != null ? rule.width : 28;
+      const area = rule.area ? { x0: rule.area[0], y0: rule.area[1], x1: rule.area[2], y1: rule.area[3] } : ctx.floor.bounds;
+      const inArea = r => r.x < area.x1 && r.x + r.w > area.x0 && r.y < area.y1 && r.y + r.h > area.y0;
+      const movable = ctx.list.filter(p => !p.spec.zone && !has(p, rule.ignore) && inArea(rectOf(p)));
+      const fixed = ctx.obstacles.concat(lowOverheads(ctx)).filter(inArea);
+      const from = rule.from.at;
+      const missing = blockers => rule.to.filter(t => !pathExists(area, W, rule.step || 3, fixed.concat(blockers.map(rectOf)), from, t.at));
+      const lost = missing(movable);
+      if (!lost.length) return;
+      const len = ctx.len(W);
+      for (const t of lost) {
+        // Blame the pieces whose removal alone opens the path; if none does, blame the walls.
+        const blame = movable.filter(p => !missing(movable.filter(q => q !== p)).includes(t));
+        const what = rule.reason || `blocks the ${len} path from ${rule.from.name || 'the start'} to ${t.name || 'its goal'}`;
+        if (blame.length) for (const p of blame) emit(ctx, rule, [p], what);
+        else emit(ctx, rule, [], null, { message: `No ${len} path from ${rule.from.name || 'the start'} to ${t.name || 'its goal'}` });
+      }
+    },
+    routes(ctx, rule) {
+      const W = rule.width != null ? rule.width : ctx.model.unit.path, step = rule.step || 3;
+      const low = lowOverheads(ctx);
+      for (const room of ctx.floor.rooms) {
+        if (rule.rooms && !rule.rooms.includes(room.id)) continue;
+        if (rule.uses && !rule.uses.includes(ctx.useOf(room))) continue;
+        const entry = entryDoor(ctx.floor, room);
+        if (!entry || entry.kind === 'overhead') continue;
+        const inside = (x, y) => pointInPoly(room.poly, x, y);
+        const b = boundsOf(room.poly), area = { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+        const mine = ctx.list.filter(p => ctx.roomOf(p) === room);
+        const movable = mine.filter(p => !p.spec.zone && !has(p, rule.ignore));
+        const goals = routeGoals(ctx, rule, room, entry, mine, W);
+        if (!goals.length) continue;
+        const start = doorInside(entry, room, W / 2 + 2);
+        const fixed = ctx.obstacles.concat(low).filter(r => overlap(r, { x: area.x0, y: area.y0, w: area.x1 - area.x0, h: area.y1 - area.y0 }, 0));
+        // A table stands with its chairs around it, except the spots it leaves empty.
+        const shape = p => [rectOf(p), ...ctx.chairs.filter(ch => ch.table === p.id && !ch.spare)];
+        const walk = blockers => walkFrom(area, W, step, fixed.concat(blockers.flatMap(shape)), start, inside);
+        // The walk has to come within `reach` of a goal (its width by default): the last step into a bed
+        // side or a drawer front is that piece's own clearance rule's job.
+        const near = rule.reach != null ? rule.reach : W;
+        const reachesGoal = (reach, g) => g.points.some(pt => reach(pt, near));
+        const all = walk(movable);
+        const lost = goals.filter(g => !reachesGoal(all, g));
+        if (!lost.length) continue;
+        const len = ctx.len(W), from = entry.label ? `the ${entry.label}` : `the door (${entry.id})`;
+        for (const g of lost) {
+          const blame = movable.filter(p => !g.of.includes(p) && reachesGoal(walk(movable.filter(q => q !== p)), g));
+          const what = `blocks the ${len} way from ${from} to ${g.name}`;
+          if (blame.length) for (const p of blame) emit(ctx, rule, [p], what);
+          else emit(ctx, rule, g.of.slice(0, 1), `no ${len} way from ${from} to ${g.name}`);
+        }
+      }
+    },
+    'visible-from-door'(ctx, rule) {
+      for (const p of ctx.select(rule.pieces, rule.except)) {
+        const room = ctx.roomOf(p);
+        if (!room || ((rule.rooms || rule.uses) && !roomMatches(ctx, rule, room))) continue;
+        const door = rule.door ? ctx.floor.doors.find(d => d.id === rule.door) : entryDoor(ctx.floor, room);
+        if (!door) continue;
+        const v = visibleFraction(ctx.floor, room, door, rectOf(p)), pct = Math.round(v * 100);
+        if (rule.min != null && v < rule.min) emit(ctx, rule, [p], rule.reason || `only ${pct}% visible from the door (wants at least ${Math.round(rule.min * 100)}%)`);
+        if (rule.max != null && v > rule.max) emit(ctx, rule, [p], rule.reason || `${pct}% visible from the door (wants at most ${Math.round(rule.max * 100)}%)`);
+      }
+    },
+    overheads(ctx, rule) {
+      const clear = rule.headClear != null ? rule.headClear : ctx.model.headClear;
+      const heads = ctx.floor.overheads.map(o => ({ rect: o.rect, bottom: o.bottom, label: o.label || 'overhead cabinet' }))
+        .concat(ctx.list.filter(p => p.spec.mounted).map(p => ({ rect: rectOf(p), bottom: p.spec.mounted.bottom, label: p.label, piece: p })));
+      const hgt = n => fmtHeight(n, ctx.model.units);
+      const at = h => `the ${h.label} (bottom at ${hgt(h.bottom)})`;
+      const zones = headZones(ctx, rule);
+      for (const h of heads) {
+        // Nothing stands under an overhead unless it's lower than the overhead's bottom.
+        for (const p of ctx.select(rule.pieces, rule.except)) {
+          if (p === h.piece || p.spec.zone || p.spec.mounted || !overlap(rectOf(p), h.rect)) continue;
+          if (p.height == null) emit(ctx, rule, [p], `under ${at(h)}, and its height isn't known`);
+          else if (p.height >= h.bottom) emit(ctx, rule, [p], `${hgt(p.height)} tall, under ${at(h)}`);
+        }
+        if (h.bottom >= clear) continue;
+        // Where people stand up, walk, or work out, an overhead lower than headClear is a head strike.
+        for (const z of zones) {
+          if (z.owner === h.piece || !overlap(z.rect, h.rect)) continue;
+          emit(ctx, rule, z.owner ? [z.owner] : [], `${z.what} is under ${at(h)}, below ${hgt(clear)} head room`);
+        }
+      }
+    },
+    'counter-seats'(ctx, rule) {
+      const knee = rule.kneeOverhang != null ? rule.kneeOverhang : ctx.model.kneeOverhang;
+      const counters = ctx.list.filter(p => (rule.counters ? selects(p, rule.counters) : true) && p.spec.counter);
+      for (const s of ctx.list.filter(p => (rule.pieces ? selects(p, rule.pieces) : true) && p.spec.seat === 'counter')) {
+        const at = counterFor(s, counters, rule.reach != null ? rule.reach : 4);
+        if (!at) { emit(ctx, rule, [s], 'not pulled up to a counter edge'); continue; }
+        const o = at.c.spec.counter.overhang || 0;
+        if (o < knee) emit(ctx, rule, [s], `needs a ${ctx.len(knee)} overhang for knees; the ${at.c.label} has ${ctx.len(o)}`);
+        const z = seatedZone(ctx, rule, s, at);
+        const why = [];
+        if (ctx.obstacles.some(w => overlap(z, w))) why.push('a wall');
+        if (ctx.swings.some(w => overlap(z, w))) why.push('a door swing');
+        for (const q of ctx.list) {
+          if (q === s || q === at.c || q.spec.zone || q.spec.mounted || q.spec.seat === 'counter') continue;
+          if (overlap(z, rectOf(q))) why.push(q.label);
+        }
+        // Chairs at a table used at the same time (an empty activity list counts as any time).
+        for (const ch of ctx.chairs) {
+          const t = ctx.list.find(p => p.id === ch.table);
+          if (!ch.spare && !(t && apart(ctx.model, t, s)) && overlap(z, ch)) why.push(`a chair at the ${t ? t.label : 'table'}`);
+        }
+        if (why.length) emit(ctx, rule, [s], `needs ${ctx.len(rule.seated != null ? rule.seated : 36)} clear behind the counter edge (${[...new Set(why)].join(', ')})`);
+      }
+    },
     walkway(ctx, rule) {
       for (const w of ctx.walkways) {
         if (w.rule !== rule.index || !w.bad) continue;
@@ -788,6 +1100,12 @@
         const t = ctx.list.find(p => p.id === ch.table);
         if (!selects(t, rule.pieces)) continue;
         emit(ctx, rule, [t], `no room for the chair on the ${ch.side} (${ch.why})`);
+      }
+      for (const s of ctx.short) {
+        const t = ctx.list.find(p => p.id === s.table);
+        if (!selects(t, rule.pieces)) continue;
+        const why = [...new Set(s.blocked.map(ch => `${ch.side}: ${ch.why}`))].join('; ');
+        emit(ctx, rule, [t], `room for ${s.open} of ${s.seats} chairs (${why})`);
       }
     },
     'same-across-options'(ctx, rule) {
@@ -819,6 +1137,204 @@
       }
     },
   };
+
+  // Whether a person `width` wide can walk from `a` to `b` inside `area` without touching any rect in
+  // `blocked`: a search over a grid of `step` cells, each free when a width-wide square centered on it is clear.
+  // Overheads lower than head room, and mounted pieces like them: places nobody can walk under.
+  function lowOverheads(ctx) {
+    const clear = ctx.model.headClear;
+    return ctx.floor.overheads.filter(o => o.bottom < clear).map(o => o.rect);
+  }
+  // A piece that hangs above the floor (`mounted`) with another piece short enough to fit under it.
+  function fitsUnder(top, p) {
+    return !!(top.spec.mounted && !p.spec.mounted && p.height != null && p.height < top.spec.mounted.bottom);
+  }
+  function isSeat(p) { return p.tags.has('seat') || !!p.spec.seat; }
+  function isMovable(p) { return !!(p.spec.movable || p.placement.movable); }
+  // Where people stand up, walk, or move: seats and the room to stand up in front of them, chairs at
+  // tables and the room behind them, walkway bands, open floor zones, clearance zones, and anything
+  // stood on (a treadmill deck).
+  function headZones(ctx, rule) {
+    const up = rule.standUp != null ? rule.standUp : ctx.model.unit.standUp, out = [];
+    for (const p of ctx.list) {
+      if (p.spec.mounted) continue;
+      if (isSeat(p) && p.spec.seat !== 'counter' && (!rule.seats || selects(p, rule.seats))) out.push({ owner: p, rect: edgeBand(rectOf(p), facing(p), up, 0), what: `the room to stand up from the ${p.spec.label}` }, { owner: p, rect: rectOf(p), what: `the ${p.spec.label}` });
+      if (p.spec.zone && (!rule.zones || selects(p, rule.zones))) out.push({ owner: p, rect: rectOf(p), what: `the ${p.spec.label}` });
+      if (has(p, rule.standOn)) out.push({ owner: p, rect: rectOf(p), what: `the ${p.spec.label}` });
+      // Zero-width side zones only test that a piece's sides are clear of walls; nobody stands in them.
+      for (const z of clearanceZones(p)) if (z.w >= 1 && z.h >= 1) out.push({ owner: p, rect: z, what: `the ${p.spec.clear.name || 'clearance'}` });
+    }
+    for (const ch of ctx.chairs) {
+      if (ch.spare) continue;
+      out.push({ owner: ctx.list.find(p => p.id === ch.table), rect: chairBand(ch, up), what: `the chair on the ${ch.side}` });
+    }
+    for (const w of ctx.walkways) out.push({ owner: ctx.list.find(p => p.id === w.piece), rect: w.rect, what: `the ${ctx.len(w.width)} walkway` });
+    return out;
+  }
+  // The counter whose front edge a counter seat is pulled up to: within `reach` of the edge, along it.
+  function counterFor(s, counters, reach) {
+    const r = rectOf(s);
+    for (const c of counters) {
+      const t = frontInfo(c), edge = t.face;
+      const gap = dot([edge[0] - center(r)[0], edge[1] - center(r)[1]], t.f);
+      const half = dot([r.w / 2, r.h / 2], [Math.abs(t.f[0]), Math.abs(t.f[1])]);
+      // The seat's near side is at most `reach` past the edge, and it may tuck partly under the top.
+      const out = -gap - half;
+      if (out > reach || -gap < -half) continue;
+      if (offCenter(t, r) > t.half) continue;
+      return { c, t };
+    }
+    return null;
+  }
+  // The floor a counter seat needs: `seated` out from the counter edge, as wide as the seat (or `every`).
+  function seatedZone(ctx, rule, s, at) {
+    const depth = rule.seated != null ? rule.seated : 36, r = rectOf(s), f = at.t.f;
+    const width = Math.max(rule.every || 24, Math.abs(f[0]) ? r.h : r.w);
+    const c = center(r), along = [Math.abs(f[1]), Math.abs(f[0])];
+    const e = at.t.face, mid = [e[0] * Math.abs(f[0]) + c[0] * along[0], e[1] * Math.abs(f[1]) + c[1] * along[1]];
+    const far = [mid[0] + f[0] * depth, mid[1] + f[1] * depth];
+    const x0 = Math.min(mid[0], far[0]) - along[0] * width / 2, y0 = Math.min(mid[1], far[1]) - along[1] * width / 2;
+    return { x: x0, y: y0, w: Math.abs(far[0] - mid[0]) + along[0] * width, h: Math.abs(far[1] - mid[1]) + along[1] * width };
+  }
+  // A point `k` inside a room from a door's midpoint.
+  function doorInside(door, room, k) {
+    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2], horiz = Math.abs(door.b[1] - door.a[1]) < 0.01;
+    let n = horiz ? [0, 1] : [1, 0];
+    if (!pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6)) n = [-n[0], -n[1]];
+    return [m[0] + n[0] * k, m[1] + n[1] * k];
+  }
+  // What a room's routes must reach: its other doors, each seat's front, each bed's long sides, and a side
+  // of each table. A goal with several points is reached when any of them is.
+  function routeGoals(ctx, rule, room, entry, mine, W) {
+    const out = [], out12 = 12;
+    for (const d of doorsOf(ctx.floor, room)) {
+      if (d === entry || d.kind === 'overhead') continue;
+      out.push({ name: d.label ? `the ${d.label}` : `the door (${d.id})`, points: [doorInside(d, room, W / 2 + 2)], of: [] });
+    }
+    for (const p of mine) {
+      if (has(p, rule.ignore)) continue;
+      const r = rectOf(p), c = center(r);
+      if (selects(p, rule.beds || { tags: ['bed'] })) {
+        const z = sideZones(p, W / 2, 0);
+        // Anywhere along a side will do: its middle and both ends.
+        const along = q => (q.w > q.h ? [[q.x + 6, q.y + q.h / 2], [q.x + q.w / 2, q.y + q.h / 2], [q.x + q.w - 6, q.y + q.h / 2]]
+          : [[q.x + q.w / 2, q.y + 6], [q.x + q.w / 2, q.y + q.h / 2], [q.x + q.w / 2, q.y + q.h - 6]]);
+        z.sides.forEach((q, i) => out.push({ name: `the ${p.spec.label}'s ${i ? 'second' : 'first'} side`, points: along(q), of: [p] }));
+      } else if (p.spec.chairs) {
+        const pts = [[c[0], r.y - out12], [c[0], r.y + r.h + out12], [r.x - out12, c[1]], [r.x + r.w + out12, c[1]]];
+        out.push({ name: `the ${p.spec.label}`, points: pts, of: [p] });
+      } else if (accessZone(ctx.model, p)) {
+        out.push({ name: `the front of the ${p.spec.label}`, points: [center(accessZone(ctx.model, p).rect)], of: [p] });
+      } else if (isSeat(p) && (!rule.seats || selects(p, rule.seats))) {
+        // In front of the seat, or just past either end of its front (people step in around a coffee table).
+        // A counter stool faces the counter, so people come to it from behind.
+        const f = p.spec.seat === 'counter' ? facing(p).map(v => -v) : facing(p), d = (Math.abs(f[0]) ? r.w : r.h) / 2 + out12, side = (Math.abs(f[0]) ? r.h : r.w) / 2 + out12, perp = [-f[1], f[0]];
+        const front = [c[0] + f[0] * d, c[1] + f[1] * d], edge = [c[0] + f[0] * (d - out12), c[1] + f[1] * (d - out12)];
+        out.push({ name: `the ${p.spec.label}`, points: [front, [edge[0] + perp[0] * side, edge[1] + perp[1] * side], [edge[0] - perp[0] * side, edge[1] - perp[1] * side]], of: [p] });
+      }
+    }
+    return out;
+  }
+
+  // Walking from `start` inside `area` for someone `width` wide, around the `blocked` rects, on a grid of
+  // `step` cells; with `inside`, only cells whose centers it accepts. Returns a test for whether a point is
+  // reached (each point snaps to the nearest open cell within half a width), or one that always says no.
+  function walkFrom(area, width, step, blocked, start, inside) {
+    const nx = Math.max(1, Math.ceil((area.x1 - area.x0) / step)), ny = Math.max(1, Math.ceil((area.y1 - area.y0) / step));
+    const half = width / 2;
+    const free = new Int8Array(nx * ny).fill(-1);
+    const isFree = (i, j) => {
+      const k = j * nx + i;
+      if (free[k] < 0) {
+        const cx = area.x0 + (i + 0.5) * step, cy = area.y0 + (j + 0.5) * step;
+        const sq = { x: cx - half, y: cy - half, w: width, h: width };
+        free[k] = (inside && !inside(cx, cy)) || blocked.some(r => overlap(sq, r, 0.01)) ? 0 : 1;
+      }
+      return free[k] === 1;
+    };
+    const cell = p => [Math.min(nx - 1, Math.max(0, Math.floor((p[0] - area.x0) / step))), Math.min(ny - 1, Math.max(0, Math.floor((p[1] - area.y0) / step)))];
+    const near = (p, radius) => {
+      const [ci, cj] = cell(p), r = Math.ceil((radius != null ? radius : half) / step);
+      let best = null;
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        const i = ci + di, j = cj + dj;
+        if (i < 0 || j < 0 || i >= nx || j >= ny || !isFree(i, j)) continue;
+        const d = di * di + dj * dj;
+        if (!best || d < best[2]) best = [i, j, d];
+      }
+      return best;
+    };
+    // The start may sit tight in a doorway: take the nearest open cell within half a width and two cells.
+    const s = near(start, half + 2 * step);
+    if (!s) return () => false;
+    const seen = new Uint8Array(nx * ny), queue = [s[1] * nx + s[0]];
+    seen[queue[0]] = 1;
+    for (let q = 0; q < queue.length; q++) {
+      const k = queue[q], i = k % nx, j = (k - i) / nx;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
+        const nk = nj * nx + ni;
+        if (seen[nk] || !isFree(ni, nj)) continue;
+        seen[nk] = 1;
+        queue.push(nk);
+      }
+    }
+    // A point counts as reached when the walk comes within `radius` of it (half a width by default).
+    return (p, radius) => {
+      const [ci, cj] = cell(p), r = Math.ceil((radius != null ? radius : half) / step);
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        const i = ci + di, j = cj + dj;
+        if (i >= 0 && j >= 0 && i < nx && j < ny && seen[j * nx + i] && (di * di + dj * dj) * step * step <= (radius != null ? radius : half) ** 2 + step * step) return true;
+      }
+      return false;
+    };
+  }
+  function pathExists(area, width, step, blocked, a, b) { return walkFrom(area, width, step, blocked, a)(b); }
+
+  // ---------------------------------------------------------------------------
+  // Sight lines from a doorway
+  // ---------------------------------------------------------------------------
+  // How much of a footprint can be seen from outside a room's doorway, as someone in the next room or hall
+  // sees it with the door open. Sight lines run from points across the opening, 12, 30, and 48 in out from
+  // the doorway, to sample points on the footprint, and walls and the open door leaves block them. The
+  // fraction is the share of sample points any of those eyes can see. An outside door (nothing but outdoors
+  // beyond it) looks from just inside the threshold instead.
+  function doorEyes(floor, room, door) {
+    const m = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2], horiz = Math.abs(door.b[1] - door.a[1]) < 0.01;
+    let n = horiz ? [0, 1] : [1, 0];
+    if (!pointInPoly(room.poly, m[0] + n[0] * 6, m[1] + n[1] * 6)) n = [-n[0], -n[1]];
+    const along = t => [door.a[0] + (door.b[0] - door.a[0]) * t, door.a[1] + (door.b[1] - door.a[1]) * t];
+    const at = (t, depth) => { const p = along(t); return [p[0] + n[0] * depth, p[1] + n[1] * depth]; };
+    let eyes = [];
+    for (const depth of [-12, -30, -48]) for (const t of [0.1, 0.5, 0.9]) eyes.push(at(t, depth));
+    eyes = eyes.filter(e => roomAt(floor, e[0], e[1]) && !floor.wallRects.some(w => overlap({ x: e[0], y: e[1], w: 0.01, h: 0.01 }, w, 0)));
+    if (!eyes.length) eyes = [0.1, 0.5, 0.9].map(t => at(t, 6));
+    return { eyes, n };
+  }
+  function doorLeaves(door, n) {
+    if (!swings(door)) return [];
+    const len = Math.hypot(door.b[0] - door.a[0], door.b[1] - door.a[1]);
+    const hinges = door.kind === 'double' ? [[door.a, len / 2], [door.b, len / 2]] : [[door.a, len]];
+    // Open, a leaf stands square to the wall at its hinge, on the side it swings to.
+    const horiz = Math.abs(door.b[1] - door.a[1]) < 0.01, s = door.swing > 0 ? 1 : -1;
+    const dir = horiz ? [0, s] : [s, 0];
+    return hinges.map(([h, l]) => {
+      const e = [h[0] + dir[0] * l, h[1] + dir[1] * l];
+      return { x: Math.min(h[0], e[0]) - (horiz ? 1 : 0), y: Math.min(h[1], e[1]) - (horiz ? 0 : 1), w: Math.abs(e[0] - h[0]) + (horiz ? 2 : 0), h: Math.abs(e[1] - h[1]) + (horiz ? 0 : 2) };
+    });
+  }
+  function visibleFraction(floor, room, door, r) {
+    const { eyes, n } = doorEyes(floor, room, door);
+    const blockers = floor.wallRects.map(w => ({ x: w.x + 0.05, y: w.y + 0.05, w: w.w - 0.1, h: w.h - 0.1 })).concat(doorLeaves(door, n));
+    const nx = Math.max(3, Math.ceil(r.w / 6)), ny = Math.max(3, Math.ceil(r.h / 6));
+    let seen = 0;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const pt = [r.x + (i + 0.5) * r.w / nx, r.y + (j + 0.5) * r.h / ny];
+      if (eyes.some(e => !blockers.some(w => segmentHitsRect(e, pt, w)))) seen++;
+    }
+    return seen / (nx * ny);
+  }
 
   // ---------------------------------------------------------------------------
   // Measurements for reports and the placer
@@ -852,9 +1368,10 @@
 
   return {
     UNITS, DIRS, load, evaluate, pieces, defaultPieces, toggleState, dims, rectOf, facing, frontInfo,
-    clearanceZones, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
-    doorsOf, entryDoor, nearestOutlet, freeDistance, selects, has, jackMatches, jackNoun, normRot, turn,
-    overlap, rectGap, center, corners, pointInPoly, segmentHitsRect, edgeBand, boundsOf, compass, wallName,
-    fmtLen, fmtDist, round1, article, RULES,
+    clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
+    doorsOf, entryDoor, swings, nearestOutlet, freeDistance, selects, has, jackMatches, jackNoun, normRot, turn,
+    overlap, rectGap, center, corners, pointInPoly, segmentHitsRect, pathExists, walkFrom, edgeBand, boundsOf, compass, wallName,
+    visibleFraction, windowsOf, overheadRect, together, neverTogether, counterFor, seatedZone, isSeat,
+    fmtLen, fmtDist, fmtHeight, round1, article, RULES,
   };
 }));

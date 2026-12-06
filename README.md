@@ -47,10 +47,10 @@ For each option and floor: PASS or FAIL, each conflict and warning, how far the 
 
 ```sh
 floorfit place <house.json> --option ID --piece ID [--piece ID ...] [--room ROOM] [--free ID,ID]
-               [--prefer far-from-door|hidden-from-door|near-outlet|against-wall ...] [--top N] [--save NEW_ID]
+               [--prefer far-from-door|hidden-from-door|near-outlet|against-wall ...] [--top N] [--step N] [--save NEW_ID]
 ```
 
-Tries every position on a grid (the house's snap, 3 in by default) plus every spot flush against a wall, in all four turns, for each piece. It keeps only layouts that add no conflict under any rule and ranks them by the preferences, most important first:
+Tries every position on a grid (the house's snap, 3 in by default) plus every spot flush against a wall, in all four turns, for each piece. It keeps only layouts that add no conflict under any rule and scores them: a spot that sets off fewer warning and preference rules scores higher, and so does one that does better on each `--prefer`, most important first. `--step` changes the grid. The preferences:
 
 - `far-from-door`: far from the room's entry door.
 - `hidden-from-door`: out of sight from outside the doorway with the door open. Sight lines run from points across the opening, 1 to 4 ft outside it, and walls and the open door leaf block them.
@@ -58,6 +58,14 @@ Tries every position on a grid (the house's snap, 3 in by default) plus every sp
 - `against-wall`: close to a wall.
 
 `--free` lets other pieces move too, in their own rooms. Several pieces are placed one at a time with a beam search. Each result lists coordinates, the turn, and a line like "east wall (1 ft off it), southeast corner, facing south, 1 ft from an outlet". `--save` writes the best result into the house file as a new option that extends the one you started from. A `--piece` that names a catalog type instead of a placed piece adds a new one (give `--room`).
+
+### audit
+
+```sh
+floorfit audit <house.json> --fixtures notes.json [notes.json ...] [--tolerance N] [--json]
+```
+
+Compares fixture notes taken in the house (windows, overheads, outlets, and doors, by room, wall, and distance from a corner) with what's traced, and lists each as ok, off, missing, or unverified. Run it after tracing and after each round of notes. See [the notes format](docs/house-format.md#fixture-notes-for-floorfit-audit). Exits 1 when anything is off, missing, or in a room the house file doesn't have.
 
 ### build
 
@@ -70,10 +78,10 @@ Writes one self-contained HTML file with the engine, the viewer, and the house i
 ### shot
 
 ```sh
-floorfit shot <house.json> --option ID|compare -o out.png [--width 1600] [--height 1500]
+floorfit shot <house.json> --option ID|compare -o out.png [--toggle ID ...] [--width 1600] [--height 1500]
 ```
 
-Renders the viewer to a PNG with headless Google Chrome. If Chrome isn't installed (or `FLOORFIT_CHROME` doesn't point at one), it says so and takes no screenshot.
+Renders the viewer to a PNG with headless Google Chrome, with any `--toggle` switched on. If Chrome isn't installed (or `FLOORFIT_CHROME` doesn't point at one), it says so and takes no screenshot.
 
 ## The house file
 

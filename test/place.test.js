@@ -78,3 +78,37 @@ test('an unknown preference is an error', () => {
   const model = F.load(roomHouse([]));
   assert.throws(() => place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['cozy'] }), /unknown preference "cozy"/);
 });
+
+test('the house\'s warning and preference rules steer the ranking ahead of --prefer', () => {
+  const h = roomHouse([]);
+  h.floors.main.windows = [[80, 0, 144, 0]];
+  h.defaultRules = { windows: false };
+  const rect = p => ({ x: p.x, y: p.y, w: p.rot % 180 ? 18 : 36, h: p.rot % 180 ? 36 : 18 });
+  const inFront = p => rect(p).y < 10 && rect(p).x + rect(p).w > 80;
+  const far = place(F.load(h), 'A', { pieces: ['cabinet'], room: 'room', prefer: ['far-from-door'], top: 1 });
+  assert.ok(inFront(far.results[0].pieces[0]), 'without the rule, the farthest spot is under the window');
+  h.rules.push({ kind: 'not-in-front-of-window', severity: 'warning' });
+  const model = F.load(h);
+  const res = place(model, 'A', { pieces: ['cabinet'], room: 'room', prefer: ['far-from-door'], top: 1 });
+  const best = res.results[0];
+  assert.equal(best.preferences.cabinet.rules, undefined);
+  assert.ok(!inFront(best.pieces[0]));
+  // A preference-level rule steers too.
+  h.rules[h.rules.length - 1].severity = 'preference';
+  const soft = place(F.load(h), 'A', { pieces: ['cabinet'], room: 'room', prefer: ['far-from-door'], top: 1 });
+  assert.ok(!inFront(soft.results[0].pieces[0]));
+});
+
+test('a piece that starts out breaking a rule has to land somewhere that doesn\'t', () => {
+  const h = roomHouse([{ id: 'cabinet', type: 'cabinet', floor: 'main', x: 100, y: 3, rot: 0 }]);
+  h.floors.main.windows = [[80, 0, 144, 0]];
+  h.rules.push({ kind: 'not-in-front-of-window' });
+  const model = F.load(h);
+  assert.equal(F.evaluate(model, 'A').pass, false);
+  const res = place(model, 'A', { pieces: ['cabinet'], prefer: ['far-from-door'], top: 3 });
+  assert.ok(res.results.length > 0);
+  for (const r of res.results) {
+    const p = r.pieces[0];
+    assert.equal(F.evaluate(model, 'A', { state: [{ id: p.id, type: p.type, floor: p.floor, cx: p.cx, cy: p.cy, rot: p.rot }] }).pass, true);
+  }
+});
