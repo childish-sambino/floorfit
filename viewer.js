@@ -52,14 +52,26 @@
     const toggles = () => Object.fromEntries(toggleIds.map(id => [id, on(id)]));
     const layerOn = layer => { const t = model.toggles.find(x => x.layer === layer); return t ? on(t.id) : true; };
 
-    // Saved positions per option, as centers. Pieces added to the house file later start where it puts them.
+    // Pieces the person moved, per option, as centers. Each move remembers where the house file put the piece
+    // (`from`). When the house file later moves that piece, the old move is dropped so the new spot shows.
     function state(key) {
       store.pieces = store.pieces || {};
-      const defs = F.defaultPieces(model, key);
-      if (!store.pieces[key]) store.pieces[key] = defs.map(p => ({ id: p.id, type: p.type, floor: p.floor, rot: p.rot, cx: p.cx, cy: p.cy }));
-      const have = new Set(store.pieces[key].map(p => p.id));
-      for (const p of defs) if (!have.has(p.id)) store.pieces[key].push({ id: p.id, type: p.type, floor: p.floor, rot: p.rot, cx: p.cx, cy: p.cy });
+      const defs = Object.fromEntries(F.defaultPieces(model, key).map(p => [p.id, p]));
+      store.pieces[key] = (store.pieces[key] || []).filter(s => !defs[s.id] || sameSpot(s.from, defs[s.id]));
       return store.pieces[key];
+    }
+    function sameSpot(a, b) {
+      return !!a && Math.abs(a.cx - b.cx) < 0.5 && Math.abs(a.cy - b.cy) < 0.5 && F.normRot(a.rot) === F.normRot(b.rot);
+    }
+    function moveEntry(key, id) {
+      const list = state(key);
+      let s = list.find(x => x.id === id);
+      if (!s) {
+        const d = F.defaultPieces(model, key).find(p => p.id === id);
+        s = { id, type: d.type, floor: d.floor, rot: d.rot, cx: d.cx, cy: d.cy, from: { cx: d.cx, cy: d.cy, rot: d.rot } };
+        list.push(s);
+      }
+      return s;
     }
     const piecesOf = key => F.pieces(model, key, { toggles: toggles(), state: state(key) });
     function evaluation(key) { return F.evaluate(model, key, { toggles: toggles(), state: state(key) }); }
@@ -330,7 +342,7 @@
     function attachDrag(svg, key) {
       let drag = null;
       const pt = e => { const m = svg.getScreenCTM().inverse(); const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [q.x, q.y]; };
-      const entry = id => state(key).find(x => x.id === id);
+      const entry = id => moveEntry(key, id);
       svg.addEventListener('pointerdown', e => {
         const g = e.target.closest('.piece'); if (!g) return;
         const p = piecesOf(key).find(x => x.id === g.dataset.id); if (!p) return;
