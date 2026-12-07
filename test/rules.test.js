@@ -485,6 +485,22 @@ test('counter-seats: a counter stool needs knee overhang and a clear seated zone
   assert.deepEqual(kinds({ rules, catalog, placements: [bar, stool, breakfast] }, 'counter-seats'), ['s: needs 36" clear behind the counter edge (a chair at the Table)']);
 });
 
+test('counter-seats: a built-in counter with an overhang seats a stool, blocks only its cabinet, and is no place to stand up', () => {
+  const f = floor();
+  f.fixtures = [{ rect: [100, 0, 160, 40], label: 'Peninsula', counter: { side: 'south', overhang: 10 } }];
+  const catalog = { stool: { label: 'Stool', w: 16, d: 16, seat: 'counter', height: 26 } };
+  const rules = [{ kind: 'counter-seats' }, { kind: 'inside-walls' }, { kind: 'overheads' }];
+  // Tucked 3" under the top: it clears the cabinet, fits under the top, and has 10" of knee room.
+  const stool = ['s', 'stool', 110, 37];
+  assert.deepEqual(reasonsOf(run({ rules, catalog, floors: { main: f }, placements: [stool], extra: { kneeOverhang: 10 } }).results), []);
+  assert.deepEqual(kinds({ rules, catalog, floors: { main: f }, placements: [stool] }, 'counter-seats'), ['s: needs a 12" overhang for knees; the Peninsula has 10"']);
+  // Pushed into the cabinet itself, it hits the fixture.
+  assert.deepEqual(kinds({ rules, catalog, floors: { main: f }, placements: [['s', 'stool', 110, 25]] }, 'inside-walls'), ['s: hits a wall or fixture']);
+  // A seat whose room to stand up runs under the top is stopped by the counter, not by head room.
+  assert.deepEqual(kinds({ rules, catalog, floors: { main: f }, placements: [['c', 'seat', 110, 45, 180]] }, 'overheads'),
+    ['c: the room to stand up from the Seat is under the Peninsula\'s overhang (bottom at 34.5"), too low to stand up or push a chair back under']);
+});
+
 test('chairs: a table with a seat count needs that many open chair spots, with head room and clear of counter seats in use', () => {
   const table = extra => ['t', 'table', 100, 70, 0, extra];
   const box = ['b', 'box', 60, 76]; // blocks the west end

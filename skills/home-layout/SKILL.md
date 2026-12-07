@@ -77,10 +77,22 @@ Go through every listing photo and the frames, wall by wall:
 - each outlet, switch, keypad or intercom, thermostat, water box, gas stub, and low grille or register, with the wall, its distance from a corner, its height, and the frame as `source`. Mark outlets with something plugged in as `inUse`. An outlet on an island or in the floor is a point, `at: [x, y]`.
 - each window, with its span and sill height.
 - each overhead: wall cabinets, shelves, a range hood, anything hanging over the floor, with its span, depth, and bottom height.
+- each counter someone might sit at (a peninsula, an island, a bar ledge): which side the top runs past the cabinet and how far. Write it as a fixture with `counter: { side, overhang }`, so stools tuck under it and chairs can't push back into it.
 - each door, by type, since each takes a different clear zone:
   - a swinging door, single or double;
   - a bifold or accordion door, common on closets: write it as `"kind": "bifold"`, with `"pair": true` when two sets meet in the middle. Its folds need less clear floor than a swinging door of the same width, but they still need some;
   - a slider (glass or a closet slider), a pocket door, or an overhead garage door.
+
+### What only a tape measure settles
+
+Video and photos misjudge depth and height by inches, and some decisions turn on inches. In one house the video put a wall cabinet's bottom at 70 in and a peninsula's overhang at 1 to 2 in; a tape read 62 in and 10 in, which changed who hits the cabinet and whether stools fit at all. List the measurements a decision hinges on and ask the person to tape them:
+
+- a counter's height and overhang where anyone might sit;
+- the bottom of a cabinet or shelf over a table, a desk, or a walkway;
+- an outlet's distance from the corner where a TV or desk goes;
+- the floor-to-blade height of a ceiling fan over a workout space.
+
+When reading tape photos back, find the tape's zero first. A hook hidden behind a baseboard or in a corner makes the reading unreliable, so say so rather than trusting it. If you can't tell which room or corner a photo shows, ask before using it.
 
 ### Which side the hinges are on
 

@@ -13,8 +13,8 @@
   // Units and directions
   // ---------------------------------------------------------------------------
   const UNITS = {
-    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4, stack: 3 },
-    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10, stack: 8 },
+    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, counterBottom: 34.5, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4, stack: 3 },
+    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, counterBottom: 88, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10, stack: 8 },
   };
   // North is up: y grows to the south.
   const DIRS = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
@@ -250,13 +250,31 @@
         return { x: c[0] - side / 2, y: c[1] - side / 2, w: side, h: side };
       });
     });
-    // Walls and fixed fixtures (counters, stairs, a hearth): furniture can't overlap either.
-    floor.obstacles = floor.wallRects.concat(floor.fixtures.map(x => x.rect));
+    floor.counters = floor.fixtures.filter(x => x.counter).map((x, i) => builtInCounter(model, x, i));
+    // Walls and fixed fixtures (counters, stairs, a hearth): furniture can't overlap either. A counter you
+    // sit at blocks only its cabinet, so a stool can tuck under its overhang.
+    floor.obstacles = floor.wallRects.concat(floor.fixtures.map(x => x.body || x.rect));
     floor.swings = swingRects(floor, model.unit.stack);
     floor.rests = restRects(floor, model.unit.leaf);
     floor.bounds = boundsOf(floor.rooms.flatMap(r => r.poly));
     for (const o of floor.overheads) o.rect = overheadRect(floor, o);
+    // The floor under a counter's overhang is an overhead at the top's underside: a stool fits under it, a
+    // chair or a person standing doesn't.
+    for (const c of floor.counters) floor.overheads.push({ rect: c.t.r, bottom: c.bottom, depth: c.spec.counter.overhang, label: `${c.label}'s overhang`, counter: true });
     return floor;
+  }
+  // A built-in counter people sit at (a peninsula or island with an overhang): `counter: { side, overhang,
+  // bottom }` says which side of the fixture's rect the top runs past the cabinet, how far, and the height of
+  // the top's underside. It seats counter stools the way a piece with `counter` does.
+  function builtInCounter(model, x, i) {
+    const c = x.counter, f = DIRS[c.side];
+    if (!f) throw new Error(`fixture ${x.id || x.label || i + 1}: counter.side must be north, east, south, or west`);
+    const r = x.rect, o = c.overhang || 0, label = x.label || 'counter';
+    const strip = f[0] ? { x: f[0] > 0 ? r.x + r.w - o : r.x, y: r.y, w: o, h: r.h } : { x: r.x, y: f[1] > 0 ? r.y + r.h - o : r.y, w: r.w, h: o };
+    x.body = f[0] ? { x: f[0] > 0 ? r.x : r.x + o, y: r.y, w: r.w - o, h: r.h } : { x: r.x, y: f[1] > 0 ? r.y : r.y + o, w: r.w, h: r.h - o };
+    const mid = center(strip), half = f[0] ? r.h / 2 : r.w / 2;
+    const t = { r: strip, f, c: mid, back: [mid[0] - f[0] * o / 2, mid[1] - f[1] * o / 2], face: [mid[0] + f[0] * o / 2, mid[1] + f[1] * o / 2], perp: [-f[1], f[0]], half };
+    return { id: x.id || `counter${i + 1}`, label, builtIn: true, bottom: c.bottom != null ? c.bottom : model.unit.counterBottom, spec: { label, counter: { overhang: o } }, t };
   }
 
   function resolveOption(house, id, seen) {
@@ -749,7 +767,8 @@
         const q = ctx.list.find(o => o.id !== ch.table && overlap(ch, rectOf(o)));
         if (q) why.push(q.spec.label);
         if (seats != null) {
-          if (low.some(o => overlap(chairBand(ch, up), o))) why.push('a low overhead');
+          const hit = low.find(o => overlap(chairBand(ch, up), o.rect));
+          if (hit) why.push(hit.counter ? `the ${hit.label}` : 'a low overhead');
           for (const z of counters) if (!apart(ctx.model, p, z.seat) && overlap(ch, z.rect)) why.push(`the ${z.seat.spec.label}'s seat`);
         }
         return { ...ch, why: [...new Set(why)].join(', ') };
@@ -764,12 +783,18 @@
   function apart(model, p, q) {
     return !!(p.activities.length && q.activities.length && !p.activities.some(a => q.activities.some(b => together(model, a, b))));
   }
+  // The counters a counter-seats rule seats people at: pieces with `counter`, plus the floor's built-in ones
+  // unless the rule picks counters by tag.
+  function countersFor(ctx, rule) {
+    return ctx.list.filter(p => (rule.counters ? selects(p, rule.counters) : true) && p.spec.counter)
+      .concat(rule.counters ? [] : ctx.floor.counters || []);
+  }
   // The floor each counter seat needs, under every counter-seats rule.
   function counterSeatZones(ctx) {
     const out = [];
     for (const rule of ctx.model.rules) {
       if (rule.kind !== 'counter-seats') continue;
-      const counters = ctx.list.filter(p => (rule.counters ? selects(p, rule.counters) : true) && p.spec.counter);
+      const counters = countersFor(ctx, rule);
       for (const s of ctx.list.filter(p => (rule.pieces ? selects(p, rule.pieces) : true) && p.spec.seat === 'counter')) {
         const at = counterFor(s, counters, rule.reach != null ? rule.reach : 4);
         if (at) out.push({ seat: s, rect: seatedZone(ctx, rule, s, at) });
@@ -1176,7 +1201,7 @@
       const area = rule.area ? { x0: rule.area[0], y0: rule.area[1], x1: rule.area[2], y1: rule.area[3] } : ctx.floor.bounds;
       const inArea = r => r.x < area.x1 && r.x + r.w > area.x0 && r.y < area.y1 && r.y + r.h > area.y0;
       const movable = ctx.list.filter(p => !p.spec.zone && !has(p, rule.ignore) && inArea(rectOf(p)));
-      const fixed = ctx.obstacles.concat(lowOverheads(ctx)).filter(inArea);
+      const fixed = ctx.obstacles.concat(lowOverheads(ctx).map(o => o.rect)).filter(inArea);
       const from = rule.from.at;
       const missing = blockers => rule.to.filter(t => !pathExists(area, W, rule.step || 3, fixed.concat(blockers.map(rectOf)), from, t.at));
       const lost = missing(movable);
@@ -1192,7 +1217,7 @@
     },
     routes(ctx, rule) {
       const W = rule.width != null ? rule.width : ctx.model.unit.path, step = rule.step || 3;
-      const low = lowOverheads(ctx);
+      const low = lowOverheads(ctx).map(o => o.rect);
       for (const room of ctx.floor.rooms) {
         if (rule.rooms && !rule.rooms.includes(room.id)) continue;
         if (rule.uses && !rule.uses.includes(ctx.useOf(room))) continue;
@@ -1238,8 +1263,8 @@
     },
     overheads(ctx, rule) {
       const clear = rule.headClear != null ? rule.headClear : ctx.model.headClear;
-      const heads = ctx.floor.overheads.map(o => ({ rect: o.rect, bottom: o.bottom, label: o.label || 'overhead cabinet' }))
-        .concat(ctx.list.filter(p => p.spec.mounted).map(p => ({ rect: rectOf(p), bottom: p.spec.mounted.bottom, label: p.label, piece: p })));
+      const heads = ctx.floor.overheads.map(o => ({ rect: o.rect, bottom: o.bottom, label: o.label || 'overhead cabinet', counter: !!o.counter }))
+        .concat(ctx.list.filter(p => p.spec.mounted).map(p => ({ rect: rectOf(p), bottom: p.spec.mounted.bottom, label: p.label, piece: p, counter: !!p.spec.counter })));
       const hgt = n => fmtHeight(n, ctx.model.units);
       const at = h => `the ${h.label} (bottom at ${hgt(h.bottom)})`;
       const zones = headZones(ctx, rule);
@@ -1254,13 +1279,15 @@
         // Where people stand up, walk, or work out, an overhead lower than headClear is a head strike.
         for (const z of zones) {
           if (z.owner === h.piece || !overlap(z.rect, h.rect)) continue;
-          emit(ctx, rule, z.owner ? [z.owner] : [], `${z.what} is under ${at(h)}, below ${hgt(clear)} head room`);
+          // A counter top is no head strike; what it stops is standing up or pushing a chair back under it.
+          const why = h.counter ? 'too low to stand up or push a chair back under' : `below ${hgt(clear)} head room`;
+          emit(ctx, rule, z.owner ? [z.owner] : [], `${z.what} is under ${at(h)}, ${why}`);
         }
       }
     },
     'counter-seats'(ctx, rule) {
       const knee = rule.kneeOverhang != null ? rule.kneeOverhang : ctx.model.kneeOverhang;
-      const counters = ctx.list.filter(p => (rule.counters ? selects(p, rule.counters) : true) && p.spec.counter);
+      const counters = countersFor(ctx, rule);
       for (const s of ctx.list.filter(p => (rule.pieces ? selects(p, rule.pieces) : true) && p.spec.seat === 'counter')) {
         const at = counterFor(s, counters, rule.reach != null ? rule.reach : 4);
         if (!at) { emit(ctx, rule, [s], 'not pulled up to a counter edge'); continue; }
@@ -1335,10 +1362,10 @@
 
   // Whether a person `width` wide can walk from `a` to `b` inside `area` without touching any rect in
   // `blocked`: a search over a grid of `step` cells, each free when a width-wide square centered on it is clear.
-  // Overheads lower than head room, and mounted pieces like them: places nobody can walk under.
+  // Overheads lower than head room (a counter's overhang among them): places nobody can walk under.
   function lowOverheads(ctx) {
     const clear = ctx.model.headClear;
-    return ctx.floor.overheads.filter(o => o.bottom < clear).map(o => o.rect);
+    return ctx.floor.overheads.filter(o => o.bottom < clear);
   }
   // A piece that hangs above the floor (`mounted`) with another piece short enough to fit under it.
   function fitsUnder(top, p) {
@@ -1370,7 +1397,7 @@
   function counterFor(s, counters, reach) {
     const r = rectOf(s);
     for (const c of counters) {
-      const t = frontInfo(c), edge = t.face;
+      const t = c.t || frontInfo(c), edge = t.face;
       const gap = dot([edge[0] - center(r)[0], edge[1] - center(r)[1]], t.f);
       const half = dot([r.w / 2, r.h / 2], [Math.abs(t.f[0]), Math.abs(t.f[1])]);
       // The seat's near side is at most `reach` past the edge, and it may tuck partly under the top.
