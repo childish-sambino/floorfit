@@ -155,6 +155,14 @@ test('audit reads outlets from free-text kinds and positions, skips switches, an
   assert.equal(audit(m, [{ ...duplex, kind: 'jack (coax)', pos_in: 100 }])[0].status, 'skipped');
 });
 
+test('audit skips a position measured from a landmark instead of reading it from a corner', () => {
+  const m = model();
+  const note = { room: 'living', wall: 'W', start_in: 40, end_in: 120, sill_in: 30 };
+  assert.equal(audit(m, [{ ...note, from_corner: 'NW' }])[0].status, 'ok');
+  assert.deepEqual(statusOf(m, [{ ...note, from_corner: 'the bookcase\'s west end' }]),
+    ["skipped: measured from the bookcase's west end, not a corner; give its distance from a corner"]);
+});
+
 test('audit places switches, controls, thermostats, and grilles, and points off the walls by `at`', () => {
   const f = floor();
   f.jacks.push({ x: 2.5, y: 100, kind: 'switch', label: 'Switch' }, { x: 120, y: 90, kind: 'outlet', label: 'Floor box' },

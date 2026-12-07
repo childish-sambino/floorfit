@@ -151,6 +151,9 @@ function audit(model, entries, opts) {
     }
     const edge = wallEdge(where.room, n.wall);
     if (!edge) { out.push({ ...item, status: 'skipped', detail: `no ${n.wall || '?'} wall to measure on` }); continue; }
+    // A position measured from a landmark ("the nook opening", "the built-in's west end") can't be placed
+    // on the wall; reading it from the wall's default end would put it somewhere else.
+    if (n.fromText.trim() && !n.from) { out.push({ ...item, status: 'skipped', detail: `measured from ${n.fromText.trim()}, not a corner; give its distance from a corner` }); continue; }
     const end = fromEnd(edge, n.from), span = n.start != null && n.end != null ? [n.start, n.end] : POINTS.includes(n.kind) && n.at != null ? [n.at, n.at] : null;
     if (!span) { out.push({ ...item, status: 'skipped', detail: 'no position along the wall' }); continue; }
     const c0 = toCoord(edge, end, span[0]), c1 = toCoord(edge, end, span[1]);
