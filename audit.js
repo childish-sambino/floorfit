@@ -88,7 +88,8 @@ const toInches = (edge, end, v) => (end === 'hi' ? edge.hi - v : v - edge.lo);
 function houseItems(model, fk, kind) {
   const floor = model.floors[fk];
   if (kind === 'window') return floor.windows.map((w, i) => ({ a: w.a, b: w.b, ref: `window ${i + 1}` }));
-  if (kind === 'overhead') return floor.overheads.map((o, i) => ({ a: o.a, b: o.b, bottom: o.bottom, depth: o.depth, rect: o.rect, ref: o.label || `overhead ${i + 1}` }));
+  // A counter's overhang is drawn as an overhead too, but notes only list wall-hung ones.
+  if (kind === 'overhead') return floor.overheads.filter(o => !o.counter).map((o, i) => ({ a: o.a, b: o.b, bottom: o.bottom, depth: o.depth, rect: o.rect, ref: o.label || `overhead ${i + 1}` }));
   if (kind === 'door') return floor.doors.map(d => ({ a: d.a, b: d.b, door: d, ref: d.id }));
   const jacks = floor.jacks.map((j, index) => ({ a: [j.x, j.y], b: [j.x, j.y], ref: j.label || j.kind, index, kind: j.kind }));
   if (kind === 'grille') return jacks.filter(j => /grille|vent/i.test(j.kind)).concat(floor.grilles.map((g, i) => ({ a: g.a, b: g.b, ref: g.label || `grille ${i + 1}` })));

@@ -42,6 +42,14 @@ test('audit checks overheads\' position, bottom, and depth', () => {
   assert.equal(audit(m, [{ room: 'living', wall: 'W', from_corner: 'over the sofa', bottom_in: 52 }])[0].status, 'skipped');
 });
 
+test('audit compares overhead notes only with wall-hung overheads, not a counter\'s overhang', () => {
+  const f = floor();
+  f.fixtures = [{ rect: [100, 0, 160, 40], label: 'Peninsula', counter: { side: 'south', overhang: 10 } }];
+  const m = F.load(house({ floors: { main: f } }));
+  assert.deepEqual(statusOf(m, [{ room: 'living', wall: 'W', from_corner: 'NW', start_in: 130, end_in: 170, bottom_in: 60, depth_in: 12 }]),
+    ['missing: notes 130-170 in from NW; nothing traced there']);
+});
+
 test('doors: hinge and opensInto set handedness, and audit compares type, hinge end, and the room it opens into', () => {
   const f = floor();
   f.doors[1] = { id: 'inner', a: [240, 60], b: [240, 96], hinge: 'b', opensInto: 'living' };
