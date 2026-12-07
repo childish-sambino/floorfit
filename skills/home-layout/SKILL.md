@@ -107,6 +107,8 @@ Verify every door's hinge side and swing direction in the frames, never from the
 
 Write it as `opensInto` with `hinge` (the jamb, `a` or `b`) or `hand`. In the US, "right-hand door" means: stand on the side the door pushes away from you, and the hinges are on your right. Translate "left-hand" and "right-hand" from a person or a hardware listing straight into `hand`, with `opensInto` for the room it opens into (`"outside"` for an exterior door that swings out).
 
+A door on a wall cut at 45 degrees (closets off a bath often are) goes in like any other: trace the angled wall, put `a` and `b` on its line, and give the hinge and `opensInto`. Trace every door the audit lists as `missing` before laying anything out. Never leave one out because its wall is angled or the plan is unclear, since the floor in front of it is exactly where a piece ends up blocking it.
+
 ### Notes files
 
 Keep the notes next to the house file, in the property's `notes/` folder:
