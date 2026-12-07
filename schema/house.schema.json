@@ -4,1429 +4,273 @@
   "title": "floorfit house file",
   "description": "A house's floors, its furniture catalog, the rules a layout must meet, and the layout options. See docs/house-format.md.",
   "type": "object",
-  "required": [
-    "id",
-    "floors",
-    "catalog",
-    "options"
-  ],
+  "required": ["id", "floors", "catalog", "options"],
   "properties": {
-    "floorfit": {
-      "description": "Format version.",
-      "const": 1
-    },
-    "id": {
-      "type": "string",
-      "description": "Short id. With version, it names the viewer's saved state."
-    },
-    "version": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "Bump to start the viewer's saved moves over."
-    },
-    "title": {
-      "type": "string"
-    },
-    "pageTitle": {
-      "type": "string"
-    },
-    "units": {
-      "enum": [
-        "in",
-        "cm"
-      ],
-      "default": "in"
-    },
-    "snap": {
-      "type": "number",
-      "exclusiveMinimum": 0,
-      "description": "Drag grid in the viewer, in house units."
-    },
+    "floorfit": { "description": "Format version.", "const": 1 },
+    "id": { "type": "string", "description": "Short id. With version, it names the viewer's saved state." },
+    "version": { "type": "integer", "minimum": 1, "description": "Bump to start the viewer's saved moves over." },
+    "title": { "type": "string" },
+    "pageTitle": { "type": "string" },
+    "units": { "enum": ["in", "cm"], "default": "in" },
+    "snap": { "type": "number", "exclusiveMinimum": 0, "description": "Drag grid in the viewer, in house units." },
     "wallThickness": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "exterior": {
-          "type": "number"
-        },
-        "interior": {
-          "type": "number"
-        }
-      }
+      "type": "object", "additionalProperties": false,
+      "properties": { "exterior": { "type": "number" }, "interior": { "type": "number" } }
     },
-    "headClear": {
-      "type": "number",
-      "description": "Head room: overheads lower than this can't hang over seats, walkways, or activity floors. Default 80 in (203 cm)."
-    },
-    "kneeOverhang": {
-      "type": "number",
-      "description": "Countertop overhang counter seats need for knees. Default 12 in (30 cm)."
-    },
+    "headClear": { "type": "number", "description": "Head room: overheads lower than this can't hang over seats, walkways, or activity floors. Default 80 in (203 cm)." },
+    "kneeOverhang": { "type": "number", "description": "Countertop overhang counter seats need for knees. Default 12 in (30 cm)." },
     "defaultRules": {
-      "type": "object",
-      "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "description": "Turn off a default rule: { \"windows\": false }.",
-      "properties": {
-        "windows": {
-          "type": "boolean"
-        },
-        "access": {
-          "type": "boolean"
-        }
-      }
+      "properties": { "windows": { "type": "boolean" }, "access": { "type": "boolean" } }
     },
-    "activities": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "type": "string"
-          }
-        }
-      },
-      "description": "The household's activities, by id."
-    },
-    "together": {
-      "type": "array",
-      "items": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "minItems": 2
-      },
-      "description": "Groups of activities that can happen at the same time."
-    },
-    "toggles": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/toggle"
-      }
-    },
-    "labels": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "string"
-      }
-    },
-    "uses": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/use"
-      }
-    },
-    "jackKinds": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/jackKind"
-      }
-    },
-    "catalog": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/piece"
-      }
-    },
-    "rules": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/rule"
-      }
-    },
-    "options": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/option"
-      }
-    },
-    "floors": {
-      "type": "object",
-      "minProperties": 1,
-      "additionalProperties": {
-        "$ref": "#/$defs/floor"
-      }
-    }
+    "activities": { "type": "object", "additionalProperties": { "type": "object", "properties": { "label": { "type": "string" } } },
+      "description": "The household's activities, by id." },
+    "together": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+      "description": "Groups of activities that can happen at the same time." },
+    "toggles": { "type": "array", "items": { "$ref": "#/$defs/toggle" } },
+    "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+    "uses": { "type": "object", "additionalProperties": { "$ref": "#/$defs/use" } },
+    "jackKinds": { "type": "object", "additionalProperties": { "$ref": "#/$defs/jackKind" } },
+    "catalog": { "type": "object", "additionalProperties": { "$ref": "#/$defs/piece" } },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+    "options": { "type": "object", "additionalProperties": { "$ref": "#/$defs/option" } },
+    "floors": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/floor" } }
   },
   "$defs": {
-    "point": {
-      "type": "array",
-      "items": {
-        "type": "number"
-      },
-      "minItems": 2,
-      "maxItems": 2
-    },
-    "segment": {
-      "type": "array",
-      "items": {
-        "type": "number"
-      },
-      "minItems": 4,
-      "maxItems": 4
-    },
-    "direction": {
-      "enum": [
-        "north",
-        "east",
-        "south",
-        "west"
-      ]
-    },
+    "point": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+    "segment": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+    "direction": { "enum": ["north", "east", "south", "west"] },
     "selector": {
-      "type": "object",
-      "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "description": "Every listed criterion must hold. tags and activities match when the piece has any of them.",
       "properties": {
-        "tags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "notTags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "types": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "activities": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "notTags": { "type": "array", "items": { "type": "string" } },
+        "ids": { "type": "array", "items": { "type": "string" } },
+        "types": { "type": "array", "items": { "type": "string" } },
+        "activities": { "type": "array", "items": { "type": "string" } }
       }
     },
     "jackSelector": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "kinds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "inUse": {
-          "type": "boolean"
-        }
-      }
+      "type": "object", "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "kinds": { "type": "array", "items": { "type": "string" } }, "inUse": { "type": "boolean" } }
     },
     "toggle": {
-      "type": "object",
-      "required": [
-        "id",
-        "label"
-      ],
-      "additionalProperties": false,
+      "type": "object", "required": ["id", "label"], "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "default": {
-          "type": "boolean"
-        },
-        "layer": {
-          "enum": [
-            "jacks",
-            "image"
-          ],
-          "description": "A display layer instead of a layout change."
-        }
+        "id": { "type": "string" }, "label": { "type": "string" }, "default": { "type": "boolean" },
+        "layer": { "enum": ["jacks", "image"], "description": "A display layer instead of a layout change." }
       }
     },
     "use": {
-      "type": "object",
-      "required": [
-        "label"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "label": {
-          "type": "string"
-        },
-        "color": {
-          "type": "string"
-        },
-        "hatch": {
-          "type": "boolean"
-        }
-      }
+      "type": "object", "required": ["label"], "additionalProperties": false,
+      "properties": { "label": { "type": "string" }, "color": { "type": "string" }, "hatch": { "type": "boolean" } }
     },
     "jackKind": {
-      "type": "object",
-      "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "properties": {
-        "noun": {
-          "type": "string"
-        },
-        "shape": {
-          "enum": [
-            "square",
-            "small-square",
-            "circle",
-            "ring",
-            "diamond"
-          ]
-        },
-        "fill": {
-          "type": "string"
-        },
-        "stroke": {
-          "type": "string"
-        },
-        "dot": {
-          "type": "boolean"
-        },
-        "legend": {
-          "type": "string"
-        }
+        "noun": { "type": "string" }, "shape": { "enum": ["square", "small-square", "circle", "ring", "diamond"] },
+        "fill": { "type": "string" }, "stroke": { "type": "string" }, "dot": { "type": "boolean" }, "legend": { "type": "string" }
       }
     },
     "piece": {
-      "type": "object",
-      "required": [
-        "label",
-        "w",
-        "d"
-      ],
+      "type": "object", "required": ["label", "w", "d"],
       "properties": {
-        "label": {
-          "type": "string"
-        },
-        "w": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Width as the piece sits at rot 0."
-        },
-        "d": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Depth as the piece sits at rot 0."
-        },
-        "height": {
-          "type": "number",
-          "description": "Top height, for checks under overheads."
-        },
-        "front": {
-          "$ref": "#/$defs/direction",
-          "default": "north"
-        },
-        "activities": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "What the piece is used for; see together."
-        },
-        "allowUnderWindow": {
-          "type": "boolean",
-          "description": "May stand in front of a window."
-        },
-        "mounted": {
-          "type": "object",
-          "required": [
-            "bottom"
-          ],
-          "additionalProperties": false,
+        "label": { "type": "string" },
+        "w": { "type": "number", "exclusiveMinimum": 0, "description": "Width as the piece sits at rot 0." },
+        "d": { "type": "number", "exclusiveMinimum": 0, "description": "Depth as the piece sits at rot 0." },
+        "height": { "type": "number", "description": "Top height, for checks under overheads." },
+        "front": { "$ref": "#/$defs/direction", "default": "north" },
+        "activities": { "type": "array", "items": { "type": "string" }, "description": "What the piece is used for; see together." },
+        "allowUnderWindow": { "type": "boolean", "description": "May stand in front of a window." },
+        "mounted": { "type": "object", "required": ["bottom"], "additionalProperties": false,
           "description": "Hangs above the floor (a bar top, a wall shelf): shorter pieces may sit under it.",
-          "properties": {
-            "bottom": {
-              "type": "number"
-            }
-          }
-        },
-        "counter": {
-          "type": "object",
-          "required": [
-            "overhang"
-          ],
-          "additionalProperties": false,
+          "properties": { "bottom": { "type": "number" } } },
+        "counter": { "type": "object", "required": ["overhang"], "additionalProperties": false,
           "description": "A counter people sit at, along its front edge.",
-          "properties": {
-            "overhang": {
-              "type": "number",
-              "description": "How far the top reaches past what's under it."
-            },
-            "height": {
-              "type": "number"
-            }
-          }
-        },
-        "seat": {
-          "enum": [
-            "counter"
-          ],
-          "description": "A counter or bar stool."
-        },
-        "access": {
-          "$ref": "#/$defs/access"
-        },
-        "movable": {
-          "type": "boolean",
-          "description": "Gets pushed aside (an ottoman), so it may sit in another piece's access zone when their activities never happen together."
-        },
-        "tags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "zone": {
-          "type": "boolean",
-          "description": "Open floor (a mat, a play area), drawn dashed."
-        },
-        "screen": {
-          "type": "boolean"
-        },
-        "stand": {
-          "type": "boolean"
-        },
-        "toBuy": {
-          "type": "boolean"
-        },
-        "est": {
-          "type": "boolean"
-        },
-        "note": {
-          "type": "string"
-        },
-        "fill": {
-          "type": "string"
-        },
-        "onlyWith": {
-          "type": "string",
-          "description": "A toggle id; the piece exists only while it's on."
-        },
-        "variants": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "w": {
-                "type": "number"
-              },
-              "d": {
-                "type": "number"
-              },
-              "name": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "folded": {
-          "type": "object",
-          "properties": {
-            "w": {
-              "type": "number"
-            },
-            "d": {
-              "type": "number"
-            }
-          }
-        },
+          "properties": { "overhang": { "type": "number", "description": "How far the top reaches past what's under it." }, "height": { "type": "number" } } },
+        "seat": { "enum": ["counter"], "description": "A counter or bar stool." },
+        "access": { "$ref": "#/$defs/access" },
+        "movable": { "type": "boolean", "description": "Gets pushed aside (an ottoman), so it may sit in another piece's access zone when their activities never happen together." },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "zone": { "type": "boolean", "description": "Open floor (a mat, a play area), drawn dashed." },
+        "screen": { "type": "boolean" },
+        "stand": { "type": "boolean" },
+        "toBuy": { "type": "boolean" },
+        "est": { "type": "boolean" },
+        "note": { "type": "string" },
+        "fill": { "type": "string" },
+        "onlyWith": { "type": "string", "description": "A toggle id; the piece exists only while it's on." },
+        "variants": { "type": "object", "additionalProperties": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "w": { "type": "number" }, "d": { "type": "number" }, "name": { "type": "string" } } } },
+        "folded": { "type": "object", "properties": { "w": { "type": "number" }, "d": { "type": "number" } } },
         "clear": {
-          "type": "object",
-          "additionalProperties": false,
+          "type": "object", "additionalProperties": false,
           "properties": {
-            "back": {
-              "type": "number"
-            },
-            "front": {
-              "type": "number"
-            },
-            "side": {
-              "type": "number"
-            },
-            "name": {
-              "type": "string"
-            },
-            "label": {
-              "type": "string"
-            },
-            "allowOverlap": {
-              "$ref": "#/$defs/selector"
-            }
+            "back": { "type": "number" }, "front": { "type": "number" }, "side": { "type": "number" },
+            "name": { "type": "string" }, "label": { "type": "string" }, "allowOverlap": { "$ref": "#/$defs/selector" }
           }
         },
         "opens": {
-          "type": "object",
-          "required": [
-            "depth"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "depth": {
-              "type": "number"
-            },
-            "name": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            },
-            "allowOverlap": {
-              "$ref": "#/$defs/selector"
-            }
-          }
+          "type": "object", "required": ["depth"], "additionalProperties": false,
+          "properties": { "depth": { "type": "number" }, "name": { "type": "string" }, "title": { "type": "string" }, "allowOverlap": { "$ref": "#/$defs/selector" } }
         },
         "chairs": {
-          "type": "object",
-          "required": [
-            "size",
-            "every"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "size": {
-              "type": "number"
-            },
-            "every": {
-              "type": "number"
-            },
-            "owned": {
-              "type": "integer"
-            },
-            "seats": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
+          "type": "object", "required": ["size", "every"], "additionalProperties": false,
+          "properties": { "size": { "type": "number" }, "every": { "type": "number" }, "owned": { "type": "integer" }, "seats": { "type": "integer", "minimum": 1 } }
         },
-        "round": {
-          "type": "boolean"
-        }
+        "round": { "type": "boolean" }
       }
     },
     "access": {
       "description": "Floor kept clear in front of a piece you reach into or stand at: true (30 in or 76 cm), a depth, or { depth, name }.",
-      "oneOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "number"
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "depth": {
-              "type": "number"
-            },
-            "name": {
-              "type": "string"
-            }
-          }
-        }
-      ]
+      "oneOf": [{ "type": "boolean" }, { "type": "number" },
+        { "type": "object", "additionalProperties": false, "properties": { "depth": { "type": "number" }, "name": { "type": "string" } } }]
     },
     "placement": {
-      "type": "object",
-      "required": [
-        "id",
-        "type",
-        "floor",
-        "x",
-        "y"
-      ],
-      "additionalProperties": false,
+      "type": "object", "required": ["id", "type", "floor", "x", "y"], "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string"
-        },
-        "floor": {
-          "type": "string"
-        },
-        "x": {
-          "type": "number",
-          "description": "Left edge, at the catalog size."
-        },
-        "y": {
-          "type": "number",
-          "description": "Top edge."
-        },
-        "rot": {
-          "enum": [
-            0,
-            45,
-            90,
-            135,
-            180,
-            225,
-            270,
-            315
-          ],
-          "default": 0,
-          "description": "Clockwise turn. At a 45-degree angle the rules use the square around the piece."
-        },
-        "label": {
-          "type": "string"
-        },
-        "tags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "share": {
-          "type": "string",
-          "description": "Pieces with the same share are used at different times and may overlap."
-        },
-        "activities": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "height": {
-          "type": "number"
-        },
-        "allowUnderWindow": {
-          "type": "boolean"
-        },
-        "access": {
-          "$ref": "#/$defs/access"
-        },
-        "movable": {
-          "type": "boolean"
-        },
-        "chairsOwned": {
-          "type": "integer"
-        },
-        "seats": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "hidesWall": {
-          "type": "boolean",
-          "description": "It stood against a wall nobody could see: check notes it, and the viewer hatches the wall behind it."
-        }
+        "id": { "type": "string" }, "type": { "type": "string" }, "floor": { "type": "string" },
+        "x": { "type": "number", "description": "Left edge, at the catalog size." }, "y": { "type": "number", "description": "Top edge." },
+        "rot": { "enum": [0, 45, 90, 135, 180, 225, 270, 315], "default": 0, "description": "Clockwise turn. At a 45-degree angle the rules use the square around the piece." },
+        "label": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "share": { "type": "string", "description": "Pieces with the same share are used at different times and may overlap." },
+        "activities": { "type": "array", "items": { "type": "string" } },
+        "height": { "type": "number" },
+        "allowUnderWindow": { "type": "boolean" },
+        "access": { "$ref": "#/$defs/access" },
+        "movable": { "type": "boolean" },
+        "chairsOwned": { "type": "integer" },
+        "seats": { "type": "integer", "minimum": 1 },
+        "hidesWall": { "type": "boolean", "description": "It stood against a wall nobody could see: check notes it, and the viewer hatches the wall behind it." }
       }
     },
     "option": {
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string"
-        },
-        "tab": {
-          "type": "string",
-          "description": "The viewer's tab label (default \"Option <id>\")."
-        },
-        "mode": {
-          "enum": [
-            "plan",
-            "as-is"
-          ],
-          "description": "plan (the default): every rule blocks. as-is: a record of the house as it stands, where physical conflicts are trace errors and every other result is a finding. Not inherited through extends."
-        },
-        "summary": {
-          "type": "string"
-        },
-        "works": {
-          "type": "string"
-        },
-        "doesnt": {
-          "type": "string"
-        },
-        "warnings": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "uses": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "useNotes": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "placements": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/placement"
-          }
-        },
-        "extends": {
-          "type": "string"
-        },
-        "remove": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "add": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/placement"
-          }
-        }
+        "title": { "type": "string" }, "tab": { "type": "string", "description": "The viewer's tab label (default \"Option <id>\")." },
+        "mode": { "enum": ["plan", "as-is"], "description": "plan (the default): every rule blocks. as-is: a record of the house as it stands, where physical conflicts are trace errors and every other result is a finding. Not inherited through extends." },
+        "summary": { "type": "string" }, "works": { "type": "string" }, "doesnt": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "uses": { "type": "object", "additionalProperties": { "type": "string" } },
+        "useNotes": { "type": "object", "additionalProperties": { "type": "string" } },
+        "placements": { "type": "array", "items": { "$ref": "#/$defs/placement" } },
+        "extends": { "type": "string" },
+        "remove": { "type": "array", "items": { "type": "string" } },
+        "add": { "type": "array", "items": { "$ref": "#/$defs/placement" } }
       }
     },
     "floor": {
-      "type": "object",
-      "required": [
-        "rooms"
-      ],
+      "type": "object", "required": ["rooms"],
       "properties": {
-        "title": {
-          "type": "string"
-        },
+        "title": { "type": "string" },
         "trace": {
-          "type": "object",
-          "additionalProperties": false,
+          "type": "object", "additionalProperties": false,
           "description": "Traced coordinates are plan pixels: house = (traced - origin) * scale.",
-          "properties": {
-            "scale": {
-              "type": "number"
-            },
-            "origin": {
-              "$ref": "#/$defs/point"
-            }
-          }
+          "properties": { "scale": { "type": "number" }, "origin": { "$ref": "#/$defs/point" } }
         },
         "image": {
-          "type": "object",
-          "required": [
-            "path",
-            "width",
-            "height"
-          ],
-          "additionalProperties": false,
+          "type": "object", "required": ["path", "width", "height"], "additionalProperties": false,
+          "properties": { "path": { "type": "string" }, "width": { "type": "number" }, "height": { "type": "number" }, "opacity": { "type": "number" } }
+        },
+        "width": { "type": "number" }, "compareWidth": { "type": "number" },
+        "rooms": { "type": "array", "items": {
+          "type": "object", "required": ["id", "poly"],
           "properties": {
-            "path": {
-              "type": "string"
-            },
-            "width": {
-              "type": "number"
-            },
-            "height": {
-              "type": "number"
-            },
-            "opacity": {
-              "type": "number"
-            }
-          }
-        },
-        "width": {
-          "type": "number"
-        },
-        "compareWidth": {
-          "type": "number"
-        },
-        "rooms": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "id",
-              "poly"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "dims": {
-                "type": "string"
-              },
-              "use": {
-                "type": "string"
-              },
-              "poly": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/point"
-                },
-                "minItems": 3
-              },
-              "label": {
-                "$ref": "#/$defs/point"
-              },
-              "small": {
-                "type": "boolean"
-              },
-              "vertical": {
-                "type": "boolean"
-              },
-              "entry": {
-                "type": "string",
-                "description": "Door id people come in through."
-              },
-              "aliases": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Other names notes use for the room (floorfit audit)."
-              },
-              "unseen": {
-                "type": "boolean",
-                "description": "Not filmed or photographed: traced from the outline only, drawn hatched and labeled."
-              }
-            }
-          }
-        },
+            "id": { "type": "string" }, "name": { "type": "string" }, "dims": { "type": "string" }, "use": { "type": "string" },
+            "poly": { "type": "array", "items": { "$ref": "#/$defs/point" }, "minItems": 3 },
+            "label": { "$ref": "#/$defs/point" }, "small": { "type": "boolean" }, "vertical": { "type": "boolean" },
+            "entry": { "type": "string", "description": "Door id people come in through." },
+            "aliases": { "type": "array", "items": { "type": "string" }, "description": "Other names notes use for the room (floorfit audit)." },
+            "unseen": { "type": "boolean", "description": "Not filmed or photographed: traced from the outline only, drawn hatched and labeled." }
+          } } },
         "walls": {
-          "type": "object",
-          "additionalProperties": false,
+          "type": "object", "additionalProperties": false,
+          "properties": { "exterior": { "type": "array", "items": { "$ref": "#/$defs/segment" } }, "interior": { "type": "array", "items": { "$ref": "#/$defs/segment" } } }
+        },
+        "windows": { "type": "array", "items": { "$ref": "#/$defs/segment" } },
+        "doors": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b"],
           "properties": {
-            "exterior": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/segment"
-              }
-            },
-            "interior": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/segment"
-              }
-            }
-          }
-        },
-        "windows": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/segment"
-          }
-        },
-        "doors": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "a",
-              "b"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "a": {
-                "$ref": "#/$defs/point"
-              },
-              "b": {
-                "$ref": "#/$defs/point"
-              },
-              "hinge": {
-                "enum": [
-                  "a",
-                  "b"
-                ]
-              },
-              "opensInto": {
-                "type": "string",
-                "description": "A room id, or \"outside\"."
-              },
-              "hand": {
-                "enum": [
-                  "left",
-                  "right"
-                ],
-                "description": "US handing, from the push side: right-hand hinges on your right. Needs opensInto or swing."
-              },
-              "swing": {
-                "enum": [
-                  1,
-                  -1
-                ]
-              },
-              "kind": {
-                "enum": [
-                  "single",
-                  "double",
-                  "bifold",
-                  "slider",
-                  "pocket",
-                  "overhead",
-                  "opening"
-                ]
-              },
-              "pair": {
-                "type": "boolean",
-                "description": "A bifold in two sets that meet in the middle."
-              },
-              "label": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "fixtures": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "rect"
-            ],
-            "properties": {
-              "rect": {
-                "$ref": "#/$defs/segment"
-              },
-              "label": {
-                "type": "string"
-              },
-              "stairs": {
-                "enum": [
-                  "h",
-                  "v"
-                ]
-              },
-              "style": {
-                "enum": [
-                  "hearth"
-                ]
-              },
-              "id": {
-                "type": "string"
-              },
-              "counter": {
-                "type": "object",
-                "required": [
-                  "side",
-                  "overhang"
-                ],
-                "additionalProperties": false,
-                "description": "A counter people sit at: its top runs `overhang` past the cabinet on `side`, with its underside at `bottom` (34.5 in or 88 cm by default).",
-                "properties": {
-                  "side": {
-                    "enum": [
-                      "north",
-                      "east",
-                      "south",
-                      "west"
-                    ]
-                  },
-                  "overhang": {
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "bottom": {
-                    "type": "number"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "openings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "a",
-              "b"
-            ],
-            "properties": {
-              "a": {
-                "$ref": "#/$defs/point"
-              },
-              "b": {
-                "$ref": "#/$defs/point"
-              },
-              "label": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "fans": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "room"
-            ],
-            "properties": {
-              "room": {
-                "type": "string"
-              },
-              "at": {
-                "$ref": "#/$defs/point"
-              },
-              "radius": {
-                "type": "number"
-              },
-              "vaulted": {
-                "type": "boolean"
-              }
-            }
-          }
-        },
-        "jacks": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "x",
-              "y",
-              "kind"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "x": {
-                "type": "number"
-              },
-              "y": {
-                "type": "number"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "inUse": {
-                "type": "boolean"
-              },
-              "label": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "levels": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "a",
-              "b"
-            ],
-            "properties": {
-              "a": {
-                "$ref": "#/$defs/point"
-              },
-              "b": {
-                "$ref": "#/$defs/point"
-              },
-              "label": {
-                "type": "string"
-              }
-            },
-            "description": "A step or sunken edge: walked over, but no piece may stand across it."
-          }
-        },
-        "overheads": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "a",
-              "b",
-              "depth",
-              "bottom"
-            ],
-            "description": "A wall cabinet, shelf, hood, or mantel: a wall segment, how deep it reaches out, and its bottom height.",
-            "properties": {
-              "a": {
-                "$ref": "#/$defs/point"
-              },
-              "b": {
-                "$ref": "#/$defs/point"
-              },
-              "normal": {
-                "$ref": "#/$defs/point"
-              },
-              "depth": {
-                "type": "number"
-              },
-              "bottom": {
-                "type": "number"
-              },
-              "label": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "grilles": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "a",
-              "b",
-              "normal"
-            ],
-            "properties": {
-              "a": {
-                "$ref": "#/$defs/point"
-              },
-              "b": {
-                "$ref": "#/$defs/point"
-              },
-              "normal": {
-                "$ref": "#/$defs/point"
-              },
-              "label": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              }
-            }
-          }
-        }
+            "id": { "type": "string" }, "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" },
+            "hinge": { "enum": ["a", "b"] }, "opensInto": { "type": "string", "description": "A room id, or \"outside\"." },
+            "hand": { "enum": ["left", "right"], "description": "US handing, from the push side: right-hand hinges on your right. Needs opensInto or swing." },
+            "swing": { "enum": [1, -1] }, "kind": { "enum": ["single", "double", "bifold", "slider", "pocket", "overhead", "opening"] },
+            "pair": { "type": "boolean", "description": "A bifold in two sets that meet in the middle." }, "label": { "type": "string" }
+          } } },
+        "fixtures": { "type": "array", "items": {
+          "type": "object", "required": ["rect"],
+          "properties": { "rect": { "$ref": "#/$defs/segment" }, "label": { "type": "string" }, "stairs": { "enum": ["h", "v"] }, "style": { "enum": ["hearth"] },
+            "id": { "type": "string" },
+            "counter": { "type": "object", "required": ["side", "overhang"], "additionalProperties": false,
+              "description": "A counter people sit at: its top runs `overhang` past the cabinet on `side`, with its underside at `bottom` (34.5 in or 88 cm by default).",
+              "properties": { "side": { "enum": ["north", "east", "south", "west"] }, "overhang": { "type": "number", "minimum": 0 }, "bottom": { "type": "number" } } } } } },
+        "openings": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b"],
+          "properties": { "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" }, "label": { "type": "string" } } } },
+        "fans": { "type": "array", "items": {
+          "type": "object", "required": ["room"],
+          "properties": { "room": { "type": "string" }, "at": { "$ref": "#/$defs/point" }, "radius": { "type": "number" }, "vaulted": { "type": "boolean" } } } },
+        "jacks": { "type": "array", "items": {
+          "type": "object", "required": ["x", "y", "kind"],
+          "properties": {
+            "id": { "type": "string" }, "name": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" },
+            "kind": { "type": "string" }, "inUse": { "type": "boolean" }, "label": { "type": "string" }, "source": { "type": "string" }
+          } } },
+        "levels": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b"],
+          "properties": { "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" }, "label": { "type": "string" } },
+          "description": "A step or sunken edge: walked over, but no piece may stand across it." } },
+        "overheads": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b", "depth", "bottom"],
+          "description": "A wall cabinet, shelf, hood, or mantel: a wall segment, how deep it reaches out, and its bottom height.",
+          "properties": {
+            "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" }, "normal": { "$ref": "#/$defs/point" },
+            "depth": { "type": "number" }, "bottom": { "type": "number" }, "label": { "type": "string" }, "source": { "type": "string" }
+          } } },
+        "grilles": { "type": "array", "items": {
+          "type": "object", "required": ["a", "b", "normal"],
+          "properties": {
+            "a": { "$ref": "#/$defs/point" }, "b": { "$ref": "#/$defs/point" }, "normal": { "$ref": "#/$defs/point" },
+            "label": { "type": "string" }, "source": { "type": "string" }
+          } } }
       }
     },
     "rule": {
-      "type": "object",
-      "required": [
-        "kind"
-      ],
+      "type": "object", "required": ["kind"],
       "properties": {
-        "kind": {
-          "enum": [
-            "inside-walls",
-            "door-swings-clear",
-            "door-approach",
-            "not-in-front-of-window",
-            "no-overlap",
-            "clearance",
-            "open-footprint",
-            "faces",
-            "between",
-            "same-room",
-            "floor-only",
-            "room-allows",
-            "room-forbids",
-            "near-fixture",
-            "on-fixture",
-            "fixture-clear",
-            "needs-outlet",
-            "open-sides",
-            "in-room",
-            "one-per-room",
-            "distinct-screens",
-            "spread",
-            "exists",
-            "walkway",
-            "chairs",
-            "same-across-options",
-            "cluster",
-            "reachable",
-            "bedroom-has-window",
-            "routes",
-            "visible-from-door",
-            "overheads",
-            "counter-seats",
-            "access"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "severity": {
-          "enum": [
-            "conflict",
-            "warning",
-            "preference"
-          ]
-        },
-        "class": {
-          "enum": [
-            "physical",
-            "fit",
-            "preference"
-          ],
-          "description": "Overrides the rule kind's class."
-        },
-        "reason": {
-          "type": "string"
-        },
-        "pieces": {
-          "$ref": "#/$defs/selector"
-        },
-        "except": {
-          "$ref": "#/$defs/selector"
-        },
-        "ignore": {
-          "$ref": "#/$defs/selector"
-        }
+        "kind": { "enum": ["inside-walls", "door-swings-clear", "door-approach", "not-in-front-of-window", "no-overlap", "clearance",
+          "open-footprint", "faces", "between", "same-room", "floor-only", "room-allows", "room-forbids", "near-fixture", "on-fixture",
+          "fixture-clear", "needs-outlet", "open-sides", "in-room", "one-per-room", "distinct-screens", "spread", "exists", "walkway",
+          "chairs", "same-across-options", "cluster", "reachable", "bedroom-has-window", "routes", "visible-from-door", "overheads",
+          "counter-seats", "access"] },
+        "id": { "type": "string" },
+        "severity": { "enum": ["conflict", "warning", "preference"] }, "class": { "enum": ["physical", "fit", "preference"], "description": "Overrides the rule kind's class." },
+        "reason": { "type": "string" },
+        "pieces": { "$ref": "#/$defs/selector" },
+        "except": { "$ref": "#/$defs/selector" },
+        "ignore": { "$ref": "#/$defs/selector" }
       },
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "faces"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "target"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "between"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "from",
-              "gap"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "same-room"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "with"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "floor-only"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "floors"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "room-allows"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "allow"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "room-forbids"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "near-fixture"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "fixtures",
-              "within"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "on-fixture"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "fixture"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "needs-outlet"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "outlets"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "in-room"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "room"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "distinct-screens"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "activity"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "spread"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "exists"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "select",
-              "blame"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "walkway"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "width"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "cluster"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "pieces",
-              "anchor"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "reachable"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "from",
-              "to"
-            ]
-          }
-        }
+        { "if": { "properties": { "kind": { "const": "faces" } } }, "then": { "required": ["pieces", "target"] } },
+        { "if": { "properties": { "kind": { "const": "between" } } }, "then": { "required": ["pieces", "from", "gap"] } },
+        { "if": { "properties": { "kind": { "const": "same-room" } } }, "then": { "required": ["pieces", "with"] } },
+        { "if": { "properties": { "kind": { "const": "floor-only" } } }, "then": { "required": ["pieces", "floors"] } },
+        { "if": { "properties": { "kind": { "const": "room-allows" } } }, "then": { "required": ["allow"] } },
+        { "if": { "properties": { "kind": { "const": "room-forbids" } } }, "then": { "required": ["pieces"] } },
+        { "if": { "properties": { "kind": { "const": "near-fixture" } } }, "then": { "required": ["pieces", "fixtures", "within"] } },
+        { "if": { "properties": { "kind": { "const": "on-fixture" } } }, "then": { "required": ["pieces", "fixture"] } },
+        { "if": { "properties": { "kind": { "const": "needs-outlet" } } }, "then": { "required": ["pieces", "outlets"] } },
+        { "if": { "properties": { "kind": { "const": "in-room" } } }, "then": { "required": ["pieces", "room"] } },
+        { "if": { "properties": { "kind": { "const": "distinct-screens" } } }, "then": { "required": ["activity"] } },
+        { "if": { "properties": { "kind": { "const": "spread" } } }, "then": { "required": ["pieces"] } },
+        { "if": { "properties": { "kind": { "const": "exists" } } }, "then": { "required": ["select", "blame"] } },
+        { "if": { "properties": { "kind": { "const": "walkway" } } }, "then": { "required": ["pieces", "width"] } },
+        { "if": { "properties": { "kind": { "const": "cluster" } } }, "then": { "required": ["pieces", "anchor"] } },
+        { "if": { "properties": { "kind": { "const": "reachable" } } }, "then": { "required": ["from", "to"] } }
       ]
     }
   }
