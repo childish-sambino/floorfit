@@ -29,9 +29,10 @@ test('audit matches windows by room and wall, and reports missing and off ones',
   assert.deepEqual(statusOf(m, [{ room: 'Bedroom', wall: 'E', from_corner: 'NE', start_in: 40, end_in: 100, sill_in: 30 }]),
     ['missing: notes 40-100 in from NE; nothing traced there']);
   assert.equal(audit(m, [{ room: 'Attic', wall: 'N', start: 1, end: 2, sill: 3 }])[0].status, 'unknown-room');
-  // Two windows traced as one segment are compared as a pair.
+  // Two windows traced as one segment are off: each window gets its own, with the wall between.
+  const merged = '; one traced window covers 2 in the notes, so trace each with the wall between';
   assert.deepEqual(statusOf(m, [W({ start: 40, end: 75 }), W({ start: 82, end: 120 })]),
-    ['ok: house 40-120 in from NW; notes 40-75 (one traced window covers 2 in the notes)', 'ok: house 40-120 in from NW; notes 82-120 (one traced window covers 2 in the notes)']);
+    [`off: house 40-120 in from NW; notes 40-75${merged}`, `off: house 40-120 in from NW; notes 82-120${merged}`]);
 });
 
 test('audit checks overheads\' position, bottom, and depth', () => {

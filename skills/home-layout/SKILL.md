@@ -75,7 +75,7 @@ A frame of a blank wall is useless until you know which wall it is. Anchor on ex
 Go through every listing photo and the frames, wall by wall:
 
 - each outlet, switch, keypad or intercom, thermostat, water box, gas stub, and low grille or register, with the wall, its distance from a corner, its height, and the frame as `source`. Mark outlets with something plugged in as `inUse`. An outlet on an island or in the floor is a point, `at: [x, y]`.
-- each window, with its span and sill height.
+- each window, with its span and sill height. A row of windows is that many windows: trace each as its own segment with the wall between them, and give each its own entry in the notes, never one span for the group. The wall between two windows is where a lamp, a speaker, or a narrow shelf can go, and one long segment hides it. Measure the gaps from a photo that faces the wall square on, scaling from the window widths.
 - each overhead: wall cabinets, shelves, a range hood, anything hanging over the floor, with its span, depth, and bottom height.
 - each counter someone might sit at (a peninsula, an island, a bar ledge): which side the top runs past the cabinet and how far. Write it as a fixture with `counter: { side, overhang }`, so stools tuck under it and chairs can't push back into it.
 - each door, by type, since each takes a different clear zone:

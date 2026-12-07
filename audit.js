@@ -187,13 +187,15 @@ function audit(model, entries, opts) {
     groups.get(key).push(entry);
     out.push(entry);
   }
-  // Notes that one traced item covers together (two windows traced as one) are compared as a whole.
+  // Notes that one traced item covers together (overhead runs traced as one piece) are compared as a whole.
   for (const list of groups.values()) {
     const lo = Math.min(...list.map(e => e.lo)), hi = Math.max(...list.map(e => e.hi));
     const { ext, h } = list[0].match, edge = list[0].edge, end = list[0].end;
     const dLo = Math.abs(ext[0] - lo), dHi = Math.abs(ext[1] - hi);
     const houseIn = [toInches(edge, end, ext[0]), toInches(edge, end, ext[1])].sort((a, b) => a - b);
     const both = list.length > 1 ? ` (one traced ${list[0].kind} covers ${list.length} in the notes)` : '';
+    // Windows side by side are separate windows with wall between them, so tracing them as one is off.
+    const merged = list.length > 1 && list[0].kind === 'window';
     const heights = [];
     for (const e of list) {
       if (e.kind === 'door') heights.push(...doorDiffs(model, e, h.door));
@@ -204,9 +206,10 @@ function audit(model, entries, opts) {
     for (const e of list) {
       const off = Math.max(dLo, dHi);
       const where = `house ${F.round1(houseIn[0])}-${F.round1(houseIn[1])} in from ${e.from}; notes ${F.round1(e.span[0])}-${F.round1(e.span[1])}`;
-      if (off > tol || heights.length) {
+      if (off > tol || heights.length || merged) {
         e.status = 'off';
-        e.detail = `${where}${off > tol ? `, ${F.round1(off)} in off` : ''}${heights.length ? `; ${heights.join(', ')}` : ''}${both}`;
+        e.detail = `${where}${off > tol ? `, ${F.round1(off)} in off` : ''}${heights.length ? `; ${heights.join(', ')}` : ''}`
+          + (merged ? `; one traced window covers ${list.length} in the notes, so trace each with the wall between` : both);
       } else {
         e.status = 'ok';
         e.detail = `${where}${both}`;
