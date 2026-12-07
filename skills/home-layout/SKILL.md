@@ -92,6 +92,8 @@ Video and photos misjudge depth and height by inches, and some decisions turn on
 - an outlet's distance from the corner where a TV or desk goes;
 - the floor-to-blade height of a ceiling fan over a workout space.
 
+Tape measurements run from wall face to wall face, while the trace's lines are wall centers: add half of each wall's thickness before comparing. When a taped number disagrees with the trace, ask for the room's overall size, wall to wall both ways, before putting the whole difference on one feature. One house's living room read 4 in too wide and 6 in too short, and blaming the gap on the hearth made it 9 in too deep. Redraw the walls from the overall size, then place the features from their own measurements.
+
 When reading tape photos back, find the tape's zero first. A hook hidden behind a baseboard or in a corner makes the reading unreliable, so say so rather than trusting it. If you can't tell which room or corner a photo shows, ask before using it.
 
 ### Which side the hinges are on
