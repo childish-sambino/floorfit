@@ -45,6 +45,7 @@ In plan mode (the default), nothing changes: every class of rule blocks.
 
 - Render the floor plan at a known scale and trace in its pixels: rooms, walls (leave gaps at doors), windows, doors, built-ins, stairs. Set each floor's `trace` scale and origin, and check one known room dimension against the plan's printed size.
 - The plan's room sizes are interior dimensions. Walls on the plan are thick; trace their centerlines.
+- Trace only the plan's thick lines as walls. A thin line across a gap is a curb, glass, or a threshold, so leave the gap open and write it as a door with `"kind": "opening"` (a doorless shower, a cased opening). Zoom in before closing any gap, since thin lines look like wall at full-plan scale.
 - Every bedroom needs a window. If one has none, a window is missing from the trace.
 - Write a glass slider as a door with `"kind": "slider"`. It counts as glazing, so the window rule keeps furniture out from in front of it; give that rule `"sliders": false` only when the person says it's fine to block it.
 - A step or a sunken room's edge is a `levels` segment: walked over, drawn and labeled, and nothing may stand across it.
