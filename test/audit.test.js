@@ -190,6 +190,17 @@ test('audit measures along the room\'s main wall on that side, not a short jog p
   assert.deepEqual(statusOf(m, [{ room: 'Kitchen', wall: 'S', from: 'SW', start: 10, end: 50, sill: 30 }]), ['ok: house 10-50 in from SW; notes 10-50']);
 });
 
+test('audit measures from the named corner on the wall stretch that reaches it, when the wall jogs', () => {
+  // The north wall runs in two stretches: 0-60 at y 0, then a bath juts in and it runs 60-160 at y 40.
+  const f = floor();
+  f.rooms = [{ id: 'bedroom', name: 'Bedroom', use: 'bedroom', poly: [[0, 0], [60, 0], [60, 40], [160, 40], [160, 180], [0, 180]] }];
+  f.doors = [];
+  f.grilles = [{ a: [1, 2.25], b: [31, 2.25], normal: [0, 1] }, { a: [120, 42.25], b: [140, 42.25], normal: [0, 1] }];
+  const m = F.load(house({ floors: { main: f } }));
+  assert.deepEqual(statusOf(m, [{ room: 'Bedroom', wall: 'N', from: 'NW', kind: 'grille', start: 1, end: 31 }]), ['ok: house 1-31 in from NW; notes 1-31']);
+  assert.deepEqual(statusOf(m, [{ room: 'Bedroom', wall: 'N', from: 'NE', kind: 'grille', start: 20, end: 40 }]), ['ok: house 20-40 in from NE; notes 20-40']);
+});
+
 test('audit compares a door by its house-file id, in the door survey\'s wording', () => {
   const m = model();
   const door = extra => ({ id: 'inner', floor: 'main', room_a: 'Bedroom', kind: 'single', confidence: 'sure', ...extra });

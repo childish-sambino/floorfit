@@ -54,12 +54,14 @@ function findRoom(model, n) {
   return null;
 }
 
-// The room's wall facing `wall` (N, S, E, W): of the polygon edges with the room on their inner side, the
-// longest (a bay's face, not the short jogs beside it), then the one farthest that way.
-function wallEdge(room, wall) {
+// The room's walls facing `wall` (N, S, E, W): the polygon edges with the room on their inner side, the
+// longest first (a bay's face, not the short jogs beside it), then the one farthest that way. The first is
+// the wall a note is measured on. When `corner` names an end (NW on a north wall), the rest are only the
+// stretches that reach that side of the room, for a wall that runs in two (a north wall jogged by a bath).
+function wallEdges(room, wall, corner) {
   const pts = room.poly, out = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[wall];
-  if (!out) return null;
-  let best = null;
+  if (!out) return [];
+  const found = [];
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
     const horiz = Math.abs(a[1] - b[1]) < 0.01, vert = Math.abs(a[0] - b[0]) < 0.01;
@@ -68,13 +70,16 @@ function wallEdge(room, wall) {
     if (!F.pointInPoly(pts, m[0] - out[0] * 3, m[1] - out[1] * 3)) continue;
     const reach = out[0] ? m[0] * out[0] : m[1] * out[1];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (!best || len > best.len + 0.01 || (Math.abs(len - best.len) <= 0.01 && reach > best.reach)) best = { a, b, reach, len, out };
+    const h = !!out[1];
+    found.push({ horiz: h, line: h ? a[1] : a[0], lo: h ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]), hi: h ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]), out, len, reach });
   }
-  if (!best) return null;
-  const horiz = !!best.out[1];
-  const lo = horiz ? Math.min(best.a[0], best.b[0]) : Math.min(best.a[1], best.b[1]);
-  const hi = horiz ? Math.max(best.a[0], best.b[0]) : Math.max(best.a[1], best.b[1]);
-  return { horiz, line: horiz ? best.a[1] : best.a[0], lo, hi, out: best.out };
+  found.sort((p, q) => (Math.abs(p.len - q.len) > 0.01 ? q.len - p.len : q.reach - p.reach));
+  if (found.length < 2) return found;
+  const side = String(corner || '').toUpperCase().replace(wall, '');
+  const span = found[0].horiz ? pts.map(p => p[0]) : pts.map(p => p[1]);
+  const min = Math.min(...span), max = Math.max(...span);
+  const reaches = e => (/[WN]/.test(side) ? e.lo <= min + 0.01 : /[ES]/.test(side) ? e.hi >= max - 0.01 : false);
+  return [found[0]].concat(found.slice(1).filter(reaches));
 }
 
 // Inches along the wall from the named corner (or end) to a coordinate, and back.
@@ -149,36 +154,46 @@ function audit(model, entries, opts) {
         detail: best ? `house (${best.h.a.map(F.round1).join(', ')}); ${at}${best.d > tol ? `, ${F.round1(best.d)} in off` : ''}` : `${at}; nothing traced there` });
       continue;
     }
-    const edge = wallEdge(where.room, n.wall);
+    const edges = wallEdges(where.room, n.wall, n.from);
+    let edge = edges[0];
     if (!edge) { out.push({ ...item, status: 'skipped', detail: `no ${n.wall || '?'} wall to measure on` }); continue; }
     // A position measured from a landmark ("the nook opening", "the built-in's west end") can't be placed
     // on the wall; reading it from the wall's default end would put it somewhere else.
     if (n.fromText.trim() && !n.from) { out.push({ ...item, status: 'skipped', detail: `measured from ${n.fromText.trim()}, not a corner; give its distance from a corner` }); continue; }
-    const end = fromEnd(edge, n.from), span = n.start != null && n.end != null ? [n.start, n.end] : POINTS.includes(n.kind) && n.at != null ? [n.at, n.at] : null;
+    const span = n.start != null && n.end != null ? [n.start, n.end] : POINTS.includes(n.kind) && n.at != null ? [n.at, n.at] : null;
     if (!span) { out.push({ ...item, status: 'skipped', detail: 'no position along the wall' }); continue; }
-    const c0 = toCoord(edge, end, span[0]), c1 = toCoord(edge, end, span[1]);
-    const lo = Math.min(c0, c1), hi = Math.max(c0, c1);
-    let best = null;
-    const cands = [];
-    // A plate is a point, so one a little past the tolerance is still the same one, just off.
-    const near = POINTS.includes(n.kind) && span[0] === span[1] ? Math.max(tol, cm ? 90 : 36) : tol;
-    for (const h of houseItems(model, where.floor, n.kind)) {
-      // An overhead belongs to the room its strip reaches into (two rooms can share a wall line).
-      if (h.rect && !F.pointInPoly(where.room.poly, ...F.center(h.rect))) continue;
-      const ext = along(edge, h, slack);
-      if (!ext) continue;
-      const gap = Math.max(lo - ext[1], ext[0] - hi, 0);
-      if (gap > near) continue;
-      cands.push({ h, ext });
-    }
-    // Several traced items inside one noted span (two sidelites noted as one) count as their union.
-    const inside = cands.filter(c => c.ext[0] >= lo - tol && c.ext[1] <= hi + tol);
-    if (inside.length > 1) cands.push({ h: { ...inside[0].h, ref: inside.map(c => c.h.ref).join('+') }, ext: [Math.min(...inside.map(c => c.ext[0])), Math.max(...inside.map(c => c.ext[1]))] });
-    for (const { h, ext } of cands) {
-      // The closest match: both ends near, and for an overhead, the bottom too.
-      const score = -(Math.abs(ext[0] - lo) + Math.abs(ext[1] - hi)) - (h.bottom != null && n.bottom != null ? Math.abs(h.bottom - n.bottom) : 0);
-      if (!best || score > best.score) best = { h, ext, score };
-    }
+    // Match on the main wall; when nothing is traced there, on another stretch that reaches the named corner.
+    const matchOn = e => {
+      const edge = e, end = fromEnd(edge, n.from);
+      const c0 = toCoord(edge, end, span[0]), c1 = toCoord(edge, end, span[1]);
+      const lo = Math.min(c0, c1), hi = Math.max(c0, c1);
+      let best = null;
+      const cands = [];
+      // A plate is a point, so one a little past the tolerance is still the same one, just off.
+      const near = POINTS.includes(n.kind) && span[0] === span[1] ? Math.max(tol, cm ? 90 : 36) : tol;
+      for (const h of houseItems(model, where.floor, n.kind)) {
+        // An overhead belongs to the room its strip reaches into (two rooms can share a wall line).
+        if (h.rect && !F.pointInPoly(where.room.poly, ...F.center(h.rect))) continue;
+        const ext = along(edge, h, slack);
+        if (!ext) continue;
+        const gap = Math.max(lo - ext[1], ext[0] - hi, 0);
+        if (gap > near) continue;
+        cands.push({ h, ext });
+      }
+      // Several traced items inside one noted span (two sidelites noted as one) count as their union.
+      const inside = cands.filter(c => c.ext[0] >= lo - tol && c.ext[1] <= hi + tol);
+      if (inside.length > 1) cands.push({ h: { ...inside[0].h, ref: inside.map(c => c.h.ref).join('+') }, ext: [Math.min(...inside.map(c => c.ext[0])), Math.max(...inside.map(c => c.ext[1]))] });
+      for (const { h, ext } of cands) {
+        // The closest match: both ends near, and for an overhead, the bottom too.
+        const score = -(Math.abs(ext[0] - lo) + Math.abs(ext[1] - hi)) - (h.bottom != null && n.bottom != null ? Math.abs(h.bottom - n.bottom) : 0);
+        if (!best || score > best.score) best = { h, ext, score };
+      }
+      return { edge, end, lo, hi, best };
+    };
+    let m = matchOn(edges[0]);
+    for (const e of edges.slice(1)) { if (m.best) break; const t = matchOn(e); if (t.best) m = t; }
+    edge = m.edge;
+    const { end, lo, hi, best } = m;
     const fromName = `${n.from || (end === 'hi' ? (edge.horiz ? 'E' : 'S') : (edge.horiz ? 'W' : 'N'))}`;
     const fmt = (a, b) => (a === b ? `${F.round1(a)}` : `${F.round1(a)}-${F.round1(b)}`);
     const point = c => (edge.horiz ? [c, edge.line] : [edge.line, c]);
@@ -251,4 +266,7 @@ function formatAudit(results) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = { audit, formatAudit, normalize, wallEdge };
+// The main wall facing `wall`, or null.
+const wallEdge = (room, wall) => wallEdges(room, wall)[0] || null;
+
+module.exports = { audit, formatAudit, normalize, wallEdge, wallEdges };
