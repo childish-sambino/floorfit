@@ -413,6 +413,23 @@ test('the window rule is on by default for every piece, with exceptions, and a h
   assert.equal(run({ defaultRules: {}, placements: [['m', 'mat', 3, 50, 90]] }).results.length, 0);
 });
 
+test('the grille rule is on by default, keeps furniture 12 in off a low grille, and a house can turn it off', () => {
+  // The fixture grille is on the living room's east wall face (x 237.5), y 130 to 150.
+  const box = ['b', 'box', 205, 128]; // spans x 205 to 229: within 12 in of the grille, clear of 6 in
+  const on = run({ defaultRules: { windows: false }, placements: [box] });
+  assert.deepEqual(reasonsOf(on.results), ['b: blocks a low return grille']);
+  assert.equal(on.results[0].rule, 'grilles');
+  assert.equal(run({ defaultRules: { windows: false, grilles: false }, placements: [box] }).results.length, 0);
+  assert.equal(run({ defaultRules: { windows: false }, placements: [['b', 'box', 150, 128]] }).results.length, 0);
+  // Open floor and a wall-mounted piece above the grille don't block it.
+  assert.equal(run({ defaultRules: { windows: false }, placements: [['m', 'mat', 207, 110, 90]] }).results.length, 0);
+  const shelf = { shelf: { label: 'Shelf', w: 30, d: 10, mounted: { bottom: 48 } } };
+  assert.equal(run({ defaultRules: { windows: false }, catalog: shelf, placements: [['s', 'shelf', 227.5, 125, 0]] }).results.length, 0);
+  // A house rule for grilles replaces the default, with its own depth and pieces.
+  const own = [{ kind: 'fixture-clear', grilles: true, depth: 6 }];
+  assert.equal(run({ defaultRules: { windows: false }, rules: own, placements: [box] }).results.length, 0);
+});
+
 test('bedroom-has-window flags a bedroom with no window traced, by the option\'s use of the room', () => {
   const rule = { kind: 'bedroom-has-window' };
   assert.deepEqual(run({ rules: [rule] }, { kind: 'bedroom-has-window' }).results.map(r => r.message),

@@ -77,7 +77,7 @@ So you can trace a plan in pixels, then add outlets in inches from the same orig
 - **openings**: drawn as dashed lines, no wall.
 - **fans**: a ceiling fan at the room's center, or `at` a point. Drawn only.
 - **jacks**: fixed utility points: outlets, water, gas, vents, controls. `kind` names an entry in `jackKinds`. `inUse` marks one something is plugged into. `id` and `name` let a rule point at one ("washer box").
-- **grilles**: low return-air grilles: the wall line from `a` to `b`, and `normal`, the direction into the room.
+- **grilles**: low return-air grilles: the wall line from `a` to `b` (house units, along the wall face), and `normal`, the direction into the room. The default grille rule keeps furniture out of the strip in front of each one, so trace every low return grille, not just the big ones. Ceiling and high-wall supply registers don't go here.
 - **levels**: a step, a sunken room's edge, or a ramp's lip, as `{ "a": [x, y], "b": [x, y], "label": "step down" }` (traced coordinates). People walk over it, so it doesn't block routes, but `inside-walls` flags a piece standing across it. The viewer draws it dashed with its label.
 - **overheads**: wall cabinets, shelves, and anything else that hangs over the floor: the wall line from `a` to `b` (traced coordinates), `depth` out from the wall, and `bottom`, its height above the floor. `normal` points into the room; without it, the side a room is on counts. The `overheads` rule uses them, and the viewer draws them as hatched strips.
 - **image**: an optional plan image for tracing, in the same pixels as the traced coordinates. `floorfit build` inlines it, and a toggle with `"layer": "image"` shows or hides it.
@@ -193,7 +193,7 @@ A toggle shows as a checkbox in the viewer. Without `layer`, it changes the layo
 
 Every rule has a `kind`, and may have an `id`, a `severity` (`conflict`, `warning`, or `preference`), a `class`, and a `reason` that replaces the generated text. An option fails when any rule finds a conflict. `needs-outlet` and `chairs` are warnings unless set otherwise. The placer counts warnings and preferences against a spot, preferences less.
 
-Two rules are on unless the house turns them off with `"defaultRules": { "windows": false, "access": false }` or lists its own rule of that kind: `not-in-front-of-window` for every piece, and `access`.
+Three rules are on unless the house turns them off with `"defaultRules": { "windows": false, "access": false, "grilles": false }` or lists its own rule of that kind: `not-in-front-of-window` for every piece, `access`, and `fixture-clear` with `grilles: true`, which keeps every piece 12 in (30 cm) off each low return grille (a house's own `fixture-clear` rule with `grilles` replaces it).
 
 Most rules pick pieces with a **selector**: `{ "tags": [...], "notTags": [...], "ids": [...], "types": [...], "activities": [...] }`. Every listed part must hold, and `tags` and `activities` match when the piece has any of them. A missing `pieces` selector means every piece. A missing `except`, `ignore`, or `allowOverlap` means none.
 
@@ -256,7 +256,7 @@ When it passes, the target is what the piece faces. With `activity`, the target 
 |---|---|---|
 | `near-fixture` | `pieces`, `fixtures` (a jack selector), `within` | No matching jack within `within` of the piece. |
 | `on-fixture` | `pieces`, `fixture`, `depthSlack`, `widthSlack` | A piece not over its jack. Slack is measured along the piece's facing (depth) and across it (width); negative slack insets. |
-| `fixture-clear` | `pieces`, `grilles: true` with `depth`, or `jacks` with `box` | A piece in front of a low grille, or over a matching jack (`{ "inUse": true }`). |
+| `fixture-clear` | `pieces`, `except`, `grilles: true` with `depth` (12), or `jacks` with `box` (12) | A piece within `depth` of a low return grille, or over a matching jack (`{ "inUse": true }`). Open floor zones and `mounted` pieces don't block a grille. |
 | `needs-outlet` | `pieces`, `outlets`, `reach` (72), `standoff` (18), `wallMounted`, `via` | A warning when no outlet serves the piece. Pieces `wallMounted` selects need one on their own wall within `reach` of their edges. With `"via": "faces"`, a piece uses the wall of the screen it faces. Anything else needs one within `standoff` of an edge and `reach` along it. Only outlets in the piece's own room count. |
 
 A jack selector is `{ "id": ..., "kinds": [...], "inUse": true }`.

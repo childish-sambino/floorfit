@@ -13,8 +13,8 @@
   // Units and directions
   // ---------------------------------------------------------------------------
   const UNITS = {
-    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, counterBottom: 34.5, standUp: 12, path: 30, access: 30, leaf: 4, doorstop: 4, stack: 3 },
-    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, counterBottom: 88, standUp: 30, path: 76, access: 76, leaf: 10, doorstop: 10, stack: 8 },
+    in: { wall: { exterior: 6, interior: 4.5 }, snap: 3, fan: 26, scaleBar: [120, '10 ft'], view: 1, window: 24, headClear: 80, knee: 12, counterBottom: 34.5, standUp: 12, path: 30, access: 30, grille: 12, leaf: 4, doorstop: 4, stack: 3 },
+    cm: { wall: { exterior: 15, interior: 11 }, snap: 5, fan: 66, scaleBar: [300, '3 m'], view: 2.54, window: 60, headClear: 203, knee: 30, counterBottom: 88, standUp: 30, path: 76, access: 76, grille: 30, leaf: 10, doorstop: 10, stack: 8 },
   };
   // North is up: y grows to the south.
   const DIRS = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
@@ -165,6 +165,9 @@
       rules.push({ kind: 'not-in-front-of-window', id: 'windows', default: true });
     }
     if (off.access !== false && !rules.some(r => r.kind === 'access')) rules.push({ kind: 'access', id: 'access', default: true });
+    if (off.grilles !== false && !rules.some(r => r.kind === 'fixture-clear' && r.grilles)) {
+      rules.push({ kind: 'fixture-clear', id: 'grilles', grilles: true, default: true });
+    }
     return rules;
   }
   // Whether two activities can happen at the same time: the same activity, or both in one `together` group.
@@ -1124,10 +1127,13 @@
       }
     },
     'fixture-clear'(ctx, rule) {
-      for (const p of ctx.select(rule.pieces)) {
+      for (const p of ctx.select(rule.pieces, rule.except)) {
         const r = rectOf(p);
         if (rule.grilles) {
-          if (ctx.floor.grilles.some(g => overlap(r, grilleStrip(g, rule.depth != null ? rule.depth : 6)))) emit(ctx, rule, [p], rule.reason || 'blocks a low return grille');
+          // Open floor isn't furniture, and a mounted piece hangs above a low grille, so neither blocks one.
+          if (p.spec.zone || p.spec.mounted) continue;
+          const depth = rule.depth != null ? rule.depth : ctx.model.unit.grille;
+          if (ctx.floor.grilles.some(g => overlap(r, grilleStrip(g, depth)))) emit(ctx, rule, [p], rule.reason || 'blocks a low return grille');
         } else {
           const box = rule.box != null ? rule.box : 12;
           const j = ctx.floor.jacks.find(k => jackMatches(k, rule.jacks) && overlap(r, { x: k.x - box / 2, y: k.y - box / 2, w: box, h: box }));

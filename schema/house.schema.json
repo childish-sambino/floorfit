@@ -22,7 +22,7 @@
     "defaultRules": {
       "type": "object", "additionalProperties": false,
       "description": "Turn off a default rule: { \"windows\": false }.",
-      "properties": { "windows": { "type": "boolean" }, "access": { "type": "boolean" } }
+      "properties": { "windows": { "type": "boolean" }, "access": { "type": "boolean" }, "grilles": { "type": "boolean" } }
     },
     "activities": { "type": "object", "additionalProperties": { "type": "object", "properties": { "label": { "type": "string" } } },
       "description": "The household's activities, by id." },

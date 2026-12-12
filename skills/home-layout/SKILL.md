@@ -32,7 +32,7 @@ Restate the answers as rules and read them back.
 Sometimes the job is to record how a home is furnished now (someone else's place, a rental before move-out, the current home before a move), not to plan it. Then:
 
 - Give the option `"mode": "as-is"`. Reality can't break physics, so in a record a `physical` conflict (two solid pieces in one spot, a piece through a wall or fixture or across a step, a piece taller than the cabinet over it) shows red as a trace error, and every other rule's result is a finding, drawn in a neutral outline.
-- Keep the physical rules (`inside-walls`, `no-overlap`, `overheads`) and the fit rules and defaults (`door-swings-clear`, `door-approach`, `clearance`, `open-footprint`, `access`, the window rule, and `routes`). Fit findings are facts about the room (the dresser does block the closet door).
+- Keep the physical rules (`inside-walls`, `no-overlap`, `overheads`) and the fit rules and defaults (`door-swings-clear`, `door-approach`, `clearance`, `open-footprint`, `access`, the window and grille rules, and `routes`). Fit findings are facts about the room (the dresser does block the closet door).
 - Drop the household's preferences: what faces what, which room may hold what, what should be hidden from a door. Nobody chose this layout against them.
 - Title the option as a record, with the date it was filmed ("As filmed (Mar 3)").
 - Place each piece where the video shows it. A piece standing against a wall nobody could see behind (a bookcase, a bed, a stacked dresser) gets `hidesWall: true`, so the viewer marks that wall and `check` says the wall wasn't seen instead of implying there's no outlet there.
@@ -75,7 +75,7 @@ A frame of a blank wall is useless until you know which wall it is. Anchor on ex
 
 Go through every listing photo and the frames, wall by wall:
 
-- each outlet, switch, keypad or intercom, thermostat, water box, gas stub, and low grille or register, with the wall, its distance from a corner, its height, and the frame as `source`. Mark outlets with something plugged in as `inUse`. An outlet on an island or in the floor is a point, `at: [x, y]`.
+- each outlet, switch, keypad or intercom, thermostat, water box, gas stub, and low grille or register, with the wall, its distance from a corner, its height, and the frame as `source`. Mark outlets with something plugged in as `inUse`. An outlet on an island or in the floor is a point, `at: [x, y]`. Trace each low return grille as a `grilles` segment at its real width, scaled from something of known size on the same wall (a 2.75 in outlet plate, a door), since the default grille rule keeps furniture off the strip in front of it.
 - each window, with its span and sill height. A row of windows is that many windows: trace each as its own segment with the wall between them, and give each its own entry in the notes, never one span for the group. The wall between two windows is where a lamp, a speaker, or a narrow shelf can go, and one long segment hides it. Measure the gaps from a photo that faces the wall square on, scaling from the window widths.
 - each overhead: wall cabinets, shelves, a range hood, anything hanging over the floor, with its span, depth, and bottom height.
 - each counter someone might sit at (a peninsula, an island, a bar ledge): which side the top runs past the cabinet and how far. Write it as a fixture with `counter: { side, overhang }`, so stools tuck under it and chairs can't push back into it.
@@ -123,7 +123,7 @@ The audit can be circular. When the trace and the notes came from the same frame
 
 ## 4. Write the rules
 
-Two rules are on by default: no furniture in front of windows (mark a piece `allowUnderWindow` only when the person says so) and clear access in front of drawers, shelves, and racks. Then add the fitting rules (`inside-walls`, `door-swings-clear`, `door-approach`, `no-overlap`, `clearance`, `open-footprint`, `chairs`, `routes`, `overheads`) and the household's rules from step 1.
+Three rules are on by default: no furniture in front of windows (mark a piece `allowUnderWindow` only when the person says so), clear access in front of drawers, shelves, and racks, and nothing within 12 in of a low return grille (a blocked return starves the system and gets loud). Then add the fitting rules (`inside-walls`, `door-swings-clear`, `door-approach`, `no-overlap`, `clearance`, `open-footprint`, `chairs`, `routes`, `overheads`) and the household's rules from step 1.
 
 Give `routes` every room that has a door, except closets. A bedroom or office left out is a room nobody checked a way into.
 

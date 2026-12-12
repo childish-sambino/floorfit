@@ -48,9 +48,9 @@ function floor() {
 }
 
 // A house with `rules` and one option "A" holding `placements` ([id, type, x, y, rot, extra] rows or objects).
-// The default window rule is off here so each rule's test sees only its own rule; pass `defaultRules` to
-// turn it back on.
-function house({ rules = [], placements = [], catalog = {}, options = null, floors = null, toggles = [], units, defaultRules = { windows: false }, extra = {} } = {}) {
+// The default window and grille rules are off here so each rule's test sees only its own rule; pass
+// `defaultRules` to turn them back on.
+function house({ rules = [], placements = [], catalog = {}, options = null, floors = null, toggles = [], units, defaultRules = { windows: false, grilles: false }, extra = {} } = {}) {
   const rows = placements.map(toPlacement);
   return {
     id: 'test-house', version: 1, title: 'Test house', units, defaultRules, ...extra,
