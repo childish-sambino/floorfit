@@ -203,7 +203,7 @@
           } } },
         "fixtures": { "type": "array", "items": {
           "type": "object", "required": ["rect"],
-          "properties": { "rect": { "$ref": "#/$defs/segment" }, "label": { "type": "string" }, "stairs": { "enum": ["h", "v"] }, "style": { "enum": ["hearth"] },
+          "properties": { "rect": { "$ref": "#/$defs/segment" }, "label": { "type": "string" }, "stairs": { "enum": ["h", "v"] }, "style": { "enum": ["hearth", "toilet", "sink", "tub", "shower"] }, "back": { "enum": ["north", "east", "south", "west"], "description": "The wall a plumbing fixture backs onto (north by default)." }, "basins": { "type": "integer", "minimum": 1, "description": "Bowls in a sink counter (1 by default)." },
             "id": { "type": "string" },
             "counter": { "type": "object", "required": ["side", "overhang"], "additionalProperties": false,
               "description": "A counter people sit at: its top runs `overhang` past the cabinet on `side`, with its underside at `bottom` (34.5 in or 88 cm by default).",

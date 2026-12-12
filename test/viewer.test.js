@@ -94,3 +94,28 @@ test('a record of the house says so, outlines findings in a neutral color, and k
   assert.doesNotMatch(legend, /Conflict: wall/);
   assert.ok(nodes.some(n => n.className === 'finding' && /in front of a window/.test(n.textContent)), 'findings listed under the plan');
 });
+
+test('plumbing fixtures draw as plan symbols backed onto their wall, and an unknown style fails to load', () => {
+  const f = floor();
+  f.fixtures = [
+    { rect: [300, 2.25, 320, 30], style: 'toilet', label: 'Toilet' },
+    { rect: [337.75, 100, 357.75, 160], style: 'tub', back: 'east' },
+    { rect: [250, 140, 286, 177.75], style: 'shower', back: 'south' },
+    { rect: [250, 2.25, 310, 24], style: 'sink', basins: 2 },
+  ];
+  const nodes = draw(house({ floors: { main: f } }));
+  const ovals = nodes.filter(n => n.tagName === 'ellipse');
+  // The toilet's bowl sits in front of its tank, away from the north wall.
+  const bowl = ovals.find(n => Number(n.attrs.cx) === 310);
+  assert.ok(bowl && Number(bowl.attrs.cy) > 2.25 + 9, 'toilet bowl in front of the tank');
+  // The tub against the east wall runs north-south, with its drain at the north end.
+  assert.ok(nodes.some(n => n.tagName === 'rect' && n.attrs.rx && Number(n.attrs.height) > Number(n.attrs.width)), 'tub basin along the wall');
+  // The shower's X is two diagonals across it.
+  assert.equal(nodes.filter(n => n.tagName === 'line' && [n.attrs.x1, n.attrs.x2].sort().join() === '250,286').length, 2, 'shower X');
+  // A double vanity has two bowls.
+  assert.equal(ovals.filter(n => Number(n.attrs.cy) < 24 && Number(n.attrs.cx) >= 250 && Number(n.attrs.cx) <= 310 && n !== bowl).length, 2, 'two sink basins');
+  // Symbols speak for themselves, so plumbing isn't labeled.
+  assert.ok(!nodes.some(n => n.tagName === 'text' && n.textContent === 'Toilet'));
+  f.fixtures = [{ rect: [300, 0, 320, 30], style: 'bidet' }];
+  assert.throws(() => require('../engine.js').load(house({ floors: { main: f } })), /unknown style "bidet"/);
+});

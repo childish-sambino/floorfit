@@ -211,6 +211,10 @@
       overheads: (f.overheads || []).map(o => ({ ...o, a: T(o.a[0], o.a[1]), b: T(o.b[0], o.b[1]) })),
       levels: (f.levels || []).map(l => ({ ...l, a: T(l.a[0], l.a[1]), b: T(l.b[0], l.b[1]) })),
     };
+    for (const x of floor.fixtures) {
+      if (x.style != null && !FIXTURE_STYLES.includes(x.style)) throw new Error(`fixture ${x.label || x.id || ''}: unknown style "${x.style}" (one of ${FIXTURE_STYLES.join(', ')})`);
+      if (x.back != null && !DIRS[x.back]) throw new Error(`fixture ${x.label || x.id || ''}: back "${x.back}" isn't north, east, south, or west`);
+    }
     for (const d of floor.doors) {
       if (d.kind != null && !DOOR_KINDS.includes(d.kind)) throw new Error(`door ${d.id}: unknown kind "${d.kind}" (one of ${DOOR_KINDS.join(', ')})`);
       // `opensInto` (a room id) sets the swing: the leaf opens toward that room's side of the doorway.
@@ -408,6 +412,9 @@
     return out;
   }
   const DOOR_KINDS = ['single', 'double', 'bifold', 'slider', 'pocket', 'overhead', 'opening'];
+  // Fixture styles: a hearth, and plumbing the viewer draws with plan symbols.
+  const PLUMBING = ['toilet', 'sink', 'tub', 'shower'];
+  const FIXTURE_STYLES = ['hearth'].concat(PLUMBING);
   // Doors with a leaf that swings: not overhead doors, open doorways, sliders, pocket doors, or bifolds.
   function swings(d) { return !['overhead', 'opening', 'slider', 'pocket', 'bifold'].includes(d.kind); }
   function windowRects(floor, depth) {
@@ -1595,7 +1602,7 @@
 
   return {
     UNITS, DIRS, load, evaluate, pieces, defaultPieces, toggleState, dims, rectOf, facing, frontInfo,
-    DOOR_KINDS, RULE_CLASS, lineNormal, footprint, hiddenWall, foldRects, approachRects, clipToRoom, clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
+    DOOR_KINDS, PLUMBING, FIXTURE_STYLES, RULE_CLASS, lineNormal, footprint, hiddenWall, foldRects, approachRects, clipToRoom, clearanceZones, accessZone, leavesOf, restRects, openFootprint, chairsFor, sideZones, swingRects, windowRects, grilleStrip, fanCircles, roomAt, roomById,
     doorsOf, entryDoor, swings, nearestOutlet, freeDistance, selects, has, jackMatches, jackNoun, normRot, turn,
     overlap, rectGap, center, corners, pointInPoly, segmentHitsRect, pathExists, walkFrom, edgeBand, boundsOf, compass, wallName,
     visibleFraction, windowsOf, overheadRect, together, neverTogether, counterFor, seatedZone, isSeat,

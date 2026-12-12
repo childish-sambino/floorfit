@@ -143,6 +143,7 @@
       }
       for (const f of floor.fixtures) {
         const r = f.rect, hearth = f.style === 'hearth';
+        if (F.PLUMBING.includes(f.style)) { drawPlumbing(svg, f); continue; }
         el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, fill: hearth ? '#c9a58a' : '#d9d9d4', stroke: '#999', 'stroke-width': 0.8 * U }, svg);
         if (f.stairs) {
           const step = 10 * U;
@@ -273,6 +274,45 @@
       }
       if (interactive) attachDrag(svg, key);
       return svg;
+    }
+
+    // Plumbing drawn the way floor plans draw it, inside the fixture's rect, backed onto the `back` wall
+    // (north by default): a toilet's tank and bowl, a tub's rim and basin, a shower's X, and basins in a counter.
+    function drawPlumbing(svg, f) {
+      const r = f.rect, back = f.back || 'north', ns = back === 'north' || back === 'south';
+      const len = ns ? r.w : r.h, dep = ns ? r.h : r.w;
+      // (u along the wall, v out from it) to plan x and y.
+      const at = (u, v) => back === 'north' ? [r.x + u, r.y + v] : back === 'south' ? [r.x + r.w - u, r.y + r.h - v]
+        : back === 'west' ? [r.x + v, r.y + r.h - u] : [r.x + r.w - v, r.y + u];
+      const line = { stroke: '#7d7d7d', 'stroke-width': 0.8 * U };
+      const box = (u0, v0, u1, v1, attrs) => {
+        const [x0, y0] = at(u0, v0), [x1, y1] = at(u1, v1);
+        return el('rect', { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0), ...line, ...attrs }, svg);
+      };
+      const oval = (u, v, ru, rv) => {
+        const [cx, cy] = at(u, v);
+        return el('ellipse', { cx, cy, rx: ns ? ru : rv, ry: ns ? rv : ru, fill: '#fff', ...line }, svg);
+      };
+      if (f.style === 'toilet') {
+        const tank = Math.min(dep * 0.3, 9);
+        box(len * 0.1, 0, len * 0.9, tank, { fill: '#fff', rx: 1.5 * U });
+        oval(len / 2, tank + (dep - tank) / 2, len * 0.32, (dep - tank) / 2);
+      } else if (f.style === 'tub') {
+        box(0, 0, len, dep, { fill: '#fff' });
+        const inset = Math.min(3, dep / 6);
+        box(inset, inset, len - inset, dep - inset, { fill: '#f4f7f9', rx: Math.min(dep, len) * 0.3, ry: Math.min(dep, len) * 0.3 });
+        oval(len * 0.12, dep / 2, 1.2, 1.2);
+      } else if (f.style === 'shower') {
+        box(0, 0, len, dep, { fill: '#f4f7f9' });
+        const [x0, y0] = at(0, 0), [x1, y1] = at(len, dep), [x2, y2] = at(len, 0), [x3, y3] = at(0, dep);
+        el('line', { x1: x0, y1: y0, x2: x1, y2: y1, ...line }, svg);
+        el('line', { x1: x2, y1: y2, x2: x3, y2: y3, ...line }, svg);
+      } else if (f.style === 'sink') {
+        // A counter with `basins` bowls (1 by default) spread along it, a little toward the front.
+        box(0, 0, len, dep, { fill: '#d9d9d4', stroke: '#999' });
+        const n = Math.max(1, f.basins || 1), each = len / n;
+        for (let i = 0; i < n; i++) oval(each * (i + 0.5), dep * 0.55, Math.min(each * 0.35, 9), Math.min(dep * 0.32, 7));
+      }
     }
 
     function drawDoor(svg, d) {
